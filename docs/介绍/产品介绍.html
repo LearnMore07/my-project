@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>心灵绿洲 Mind Oasis - 演示文稿</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        /* =========================================
+           PPT 风格基础重置 (Keynote/PowerPoint Aesthetic)
+           ========================================= */
+        * {
+            box-sizing: border-box;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        body {
+            margin: 0;
+            padding: 40px 0;
+            background: #E8ECEF;
+            font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 60px;
+        }
+
+        .slide {
+            width: 1920px;
+            height: 1080px;
+            background: #FFFFFF;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.15);
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            transform-origin: top center;
+            flex-shrink: 0;
+        }
+
+        .slide-header {
+            padding: 60px 100px 30px 100px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            position: relative;
+            z-index: 10;
+        }
+        .header-left {
+            max-width: 1400px;
+        }
+        .chapter-line {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            margin-bottom: 16px;
+        }
+        .chapter-line::before {
+            content: "";
+            display: block;
+            width: 48px;
+            height: 4px;
+            background: #0056D2;
+        }
+        .chapter-title {
+            font-size: 20px;
+            font-weight: 600;
+            color: #0056D2;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+        }
+        .slide-title {
+            font-size: 48px;
+            font-weight: 700;
+            color: #1D1D1F;
+            margin: 0;
+            line-height: 1.25;
+            letter-spacing: -1px;
+        }
+        .slide-number {
+            font-size: 140px;
+            font-weight: 800;
+            color: #F5F5F7;
+            line-height: 0.8;
+            position: absolute;
+            top: 50px;
+            right: 80px;
+            z-index: 1;
+        }
+
+        .slide-content {
+            flex: 1;
+            padding: 0 100px 60px 100px;
+            position: relative;
+            z-index: 10;
+            display: flex;
+            gap: 80px;
+        }
+
+        .col-left { flex: 1.2; display: flex; flex-direction: column; }
+        .col-right { flex: 0.8; display: flex; flex-direction: column; }
+        .col-narrow { flex: 0.8; }
+        .col-wide { flex: 1.2; }
+
+        h3.section-title {
+            font-size: 28px;
+            font-weight: 600;
+            color: #1D1D1F;
+            margin: 0 0 16px 0;
+            border-bottom: 2px solid #E5E5EA;
+            padding-bottom: 12px;
+        }
+        
+        .ppt-list-item {
+            display: flex;
+            gap: 20px;
+            margin-bottom: 28px;
+        }
+        .ppt-list-num {
+            font-size: 40px;
+            font-weight: 800;
+            color: #0056D2;
+            line-height: 1;
+        }
+        .ppt-list-icon {
+            font-size: 32px;
+            color: #0056D2;
+            width: 40px;
+            text-align: center;
+        }
+        .ppt-list-text h4 {
+            font-size: 22px;
+            font-weight: 600;
+            color: #1D1D1F;
+            margin: 0 0 8px 0;
+        }
+        .ppt-list-text p {
+            font-size: 16px;
+            color: #515154;
+            line-height: 1.5;
+            margin: 0;
+        }
+
+        .img-placeholder {
+            background: #F5F5F7;
+            border: 3px dashed #C7C7CC;
+            border-radius: 12px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: #86868B;
+            text-align: center;
+            position: relative;
+        }
+        .img-placeholder i {
+            font-size: 40px;
+            margin-bottom: 12px;
+            color: #A1A1A6;
+        }
+        .img-placeholder span {
+            font-size: 20px;
+            font-weight: 500;
+        }
+        .img-placeholder p {
+            font-size: 16px;
+            margin: 8px 0 0 0;
+        }
+
+        .phone-mockup-placeholder {
+            width: 400px;
+            height: 760px;
+            border-radius: 50px;
+            margin: 0 auto;
+        }
+
+        .flow-container {
+            background: #F5F5F7;
+            border: 1px solid #E5E5EA;
+            padding: 30px;
+            border-radius: 16px;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+        .flow-box {
+            padding: 16px;
+            text-align: center;
+            font-size: 20px;
+            font-weight: 600;
+            border-radius: 8px;
+            margin: 0 auto;
+            width: 85%;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+        }
+        .flow-box.dark { background: #1D1D1F; color: #FFFFFF; }
+        .flow-box.primary { background: #0056D2; color: #FFFFFF; }
+        .flow-box.green { background: #34C759; color: #FFFFFF; }
+        .flow-box.outline { border: 2px solid #0056D2; color: #0056D2; background: #FFFFFF; }
+        .flow-arrow {
+            text-align: center;
+            font-size: 24px;
+            color: #A1A1A6;
+            margin: 8px 0;
+        }
+        .flow-row {
+            display: flex;
+            gap: 16px;
+            width: 100%;
+            justify-content: center;
+            margin: 12px 0;
+        }
+        .flow-row .flow-box { width: 100%; padding: 12px 8px; font-size: 16px; }
+
+        .ppt-grid-2x2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            grid-template-rows: 1fr 1fr;
+            gap: 24px;
+            height: 100%;
+        }
+
+        @media print {
+            body { background: transparent; padding: 0; margin: 0; }
+            .slide { box-shadow: none; margin: 0; page-break-after: always; }
+            @page { size: 1920px 1080px; margin: 0; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- ==========================================
+         Slide 1: 定位与价值
+         ========================================== -->
+    <div class="slide">
+        <div class="slide-header">
+            <div class="header-left">
+                <div class="chapter-line"><span class="chapter-title">Product Positioning</span></div>
+                <h2 class="slide-title">设计原点：从“倾听树洞”到“行为领航”</h2>
+            </div>
+            <div class="slide-number">01</div>
+        </div>
+        
+        <div class="slide-content">
+            <!-- 左侧排版 -->
+            <div class="col-wide" style="padding-top: 20px;">
+                <div style="background: rgba(0,86,210,0.05); border-left: 4px solid #0056D2; padding: 20px 24px; border-radius: 0 12px 12px 0; margin-bottom: 40px;">
+                    <p style="font-size: 26px; font-weight: 500; color: #1D1D1F; line-height: 1.5; margin: 0 0 12px 0;">
+                        核心差异：拒绝做“只会聊天的电子宠物”
+                    </p>
+                    <p style="font-size: 18px; color: #515154; margin: 0;">
+                        通用大模型（如豆包）像是一个什么都能聊的“全科留声机”，往往停留在“空泛的安慰”。心灵绿洲的破局点在于：在接住学生情绪后，不再发散聊天，而是将这股力量转化为<b>“切实可做的心理动作”</b>（如深呼吸、做量表），并提供长期的成长记录支持。
+                    </p>
+                </div>
+
+                <div class="ppt-list-item">
+                    <div class="ppt-list-num">01</div>
+                    <div class="ppt-list-text">
+                        <h4>第一层：探索与初步认知 —— 从“枯燥问卷”到“无压互动”</h4>
+                        <p>让学生先“愿意来”。满足大学生对心理知识、自我认知的探索欲，系统不用生硬的医学量表挡门，而是用亲和力高的治愈系形象与破冰话题，在轻松的互动中科普心理常识，无压力地引导学生完成初阶的自我觉察。</p>
+                    </div>
+                </div>
+                <div class="ppt-list-item">
+                    <div class="ppt-list-num">02</div>
+                    <div class="ppt-list-text">
+                        <h4>第二层：倾诉与情绪树洞 —— 从“漫无边际瞎聊”到“受控定向引导”</h4>
+                        <p>让学生“被接住”。当学生遭遇情绪压力需要倾吐时，通用的 AI 大模型非常容易跑偏或围绕负能量打转。我们在底层注入了<b>认知行为疗法 (CBT)</b>，不仅能稳稳接住负面诉说，还能像专业咨询辅导一样引导认知重构，避免情绪死循环。</p>
+                    </div>
+                </div>
+                <div class="ppt-list-item">
+                    <div class="ppt-list-num">03</div>
+                    <div class="ppt-list-text">
+                        <h4>第三层：行动与深层求解 —— 从“大模型空喊口号”到“实体任务与红头背书”</h4>
+                        <p>让学生“愿意做”。当学生求助“怎么办”时，绝不用 800 字的 AI 小作文讲道理。本系统直接下发<b>可听可做的任务卡</b>（如2分钟正念音频），且所有核心建议均强制挂靠<b>本校真实的《心理指导手册》页码截图</b>，做到红线有托底、源头绝对可靠。</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右侧排版 -->
+            <div class="col-narrow">
+                <div class="img-placeholder phone-mockup-placeholder">
+                    <i class="fa-solid fa-mobile-screen"></i>
+                    <span>App 首页双 IP 入口</span>
+                    <p style="font-size:14px">建议配图：展示猫头鹰/水豚的切换滑动页</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- ==========================================
+         Slide 2: 理论基石与智能编排
+         ========================================== -->
+    <div class="slide">
+        <div class="slide-header">
+            <div class="header-left">
+                <div class="chapter-line"><span class="chapter-title">Scientific Architecture</span></div>
+                <h2 class="slide-title">科学内核：基于心理学理论与数据的动态编排</h2>
+            </div>
+            <div class="slide-number">02</div>
+        </div>
+        
+        <div class="slide-content">
+            <!-- 左侧：理论与数据 -->
+            <div class="col-left">
+                <h3 class="section-title">专业资源注入：非真空对话引擎</h3>
+                
+                <div class="ppt-list-item" style="margin-top: 30px;">
+                    <div class="ppt-list-icon"><i class="fa-solid fa-graduation-cap"></i></div>
+                    <div class="ppt-list-text">
+                        <h4>1. 理论强注入：对抗大模型的“无效共情”</h4>
+                        <p>通用 AI 的共情往往流于表面（“我都懂你”）。主控节点被强制注入 <b>CBT（认知行为疗法）</b>，主动帮学生识别“非黑即白、灾难化”等认知偏差；或运用<b>叙事疗法</b>实现“问题外化”，从根本上解构大学生的自动负面思维。</p>
+                    </div>
+                </div>
+
+                <div class="ppt-list-item">
+                    <div class="ppt-list-icon"><i class="fa-solid fa-book-medical"></i></div>
+                    <div class="ppt-list-text">
+                        <h4>2. 校本手册库：对抗大模型的“训练集污染”</h4>
+                        <p>拒绝全网劣质营销号语料。系统外挂了数十万字真实的<b>《大学生心理危机干预手册》、《学业与人际困惑指南》</b>进行 RAG 索引，并挂载 <b>PHQ-9(抑郁)、GAD-7(焦虑)、ISI(睡眠)</b> 等临床级评估量表。所有的方案输出，皆有所本。</p>
+                    </div>
+                </div>
+                
+                <div class="ppt-list-item">
+                    <div class="ppt-list-icon"><i class="fa-solid fa-layer-group"></i></div>
+                    <div class="ppt-list-text">
+                        <h4>3. 咨询师经验固化：复刻真实的心理辅导脉络</h4>
+                        <p>取代大模型的“想到哪聊到哪”。我们将资深心理专家的个案经验（如：接纳->澄清->评估->干预）提炼并沉淀至系统引擎中。基于当前的识别卡点，系统会在最恰当的时机精准挂载对应的 CBT 动作卡片，绝不让 AI 信马由缰地泛泛而谈。</p>
+                    </div>
+                </div>
+
+                <div class="ppt-list-item">
+                    <div class="ppt-list-icon" style="color: #FF3B30;"><i class="fa-solid fa-shield-halved"></i></div>
+                    <div class="ppt-list-text">
+                        <h4 style="color: #FF3B30;">4. 医疗红线阻断：对抗大模型的“无底线迎合”</h4>
+                        <p>通用 AI 极易被绝望情绪顺势诱导。本系统内置了最高级别的危机监听网，一旦匹配到 <b>R2(重度隐患)或 R3(极危自伤/他伤)</b> 临床评估门槛，刻板触发底线防御，系统将立刻终止 AI 聊天，瞬间弹射<b>校园危机转介通道与报警热线</b>。</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右侧：分工作用图 -->
+            <div class="col-right">
+                <h3 class="section-title">分工流向：把大模型装进心理专家的“笼子”里</h3>
+                <div class="flow-container" style="gap: 4px;">
+                    <!-- 大模型 -->
+                    <div class="flow-box dark" style="text-align: left; display: flex; flex-direction: column; gap: 8px; width: 95%;">
+                        <div style="display: flex; align-items: center; gap: 12px;">
+                            <span style="font-size:13px; background: #E5E5EA; color:#1D1D1F; padding:4px 10px; border-radius:6px; font-weight:bold; white-space: nowrap;">大模型发挥</span>
+                            <div style="font-size: 18px;">1. 听懂情绪：提供最基础的拟人化闲聊与情感共鸣</div>
+                        </div>
+                        <div style="font-size: 13px; color: #8E8E93; border-top: 1px solid rgba(255,255,255,0.1); padding-top: 8px;">
+                            <i class="fa-solid fa-microchip"></i> 支撑技术：LLM 基础自然语言处理与情感意图识别 (NLP)
+                        </div>
+                    </div>
+                    <div class="flow-arrow"><i class="fa-solid fa-arrow-down"></i></div>
+                    
+                    <!-- 专家经验 -->
+                    <div class="flow-box primary" style="text-align: left; display: flex; flex-direction: column; gap: 8px; width: 95%;">
+                        <div style="display: flex; align-items: center; gap: 12px;">
+                            <span style="font-size:13px; background: #FF9F0A; color:#FFF; padding:4px 10px; border-radius:6px; font-weight:bold; white-space: nowrap;">专家经验接管</span>
+                            <div style="font-size: 18px;">2. 疗法路由：接管模型思绪，决定下一步“该干嘛”</div>
+                        </div>
+                        <div style="font-size: 13px; color: rgba(255,255,255,0.7); border-top: 1px solid rgba(255,255,255,0.2); padding-top: 8px;">
+                            <i class="fa-solid fa-code-branch"></i> 支撑技术：Agentic Workflow 受控工作流与核心防线网关
+                        </div>
+                    </div>
+                    
+                    <div class="flow-row" style="width: 85%; margin: 8px auto;">
+                        <div class="flow-box outline" style="border-radius:24px; font-size:14px; padding: 8px;">【阻断】要不要发给辅导员？</div>
+                        <div class="flow-box outline" style="border-radius:24px; font-size:14px; padding: 8px;">【工具】要不要查专业书？</div>
+                    </div>
+                    
+                    <div class="flow-arrow"><i class="fa-solid fa-arrow-down"></i></div>
+                    
+                    <!-- 专业文档介入 -->
+                    <div class="flow-row" style="margin: 0; gap: 12px;">
+                        <div class="flow-box" style="background:#5E5CE6; color:#FFF; padding:16px 20px; text-align: left; width: 95%;">
+                            <div style="display: flex; gap: 12px; align-items: center; margin-bottom: 8px;">
+                                <span style="font-size:13px; background: rgba(255,255,255,0.25); color:#FFF; padding:4px 10px; border-radius:6px; font-weight:bold; white-space: nowrap;">权威资料出场</span>
+                            </div>
+                            <div style="font-size: 16px; font-weight: 500; line-height: 1.6;">
+                                ▶ 检索提取本校《心理指导手册》防范脱单焦虑篇落<br>
+                                ▶ 在聊天页抛出 PHQ-9 抑郁量表 或 3分钟深呼吸卡片
+                            </div>
+                            <div style="font-size: 13px; color: rgba(255,255,255,0.7); border-top: 1px solid rgba(255,255,255,0.2); padding-top: 8px; margin-top: 8px;">
+                                <i class="fa-solid fa-database"></i> 支撑技术：高精度语义 RAG 向量检索与前端组件化挂载
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="flow-arrow"><i class="fa-solid fa-arrow-down"></i></div>
+                    
+                    <!-- 再次大模型发挥 -->
+                    <div class="flow-box" style="background:transparent; border:2px dashed #8E8E93; color:#515154; text-align: left; display: flex; flex-direction: column; gap: 8px; width: 95%;">
+                         <div style="display: flex; align-items: center; gap: 12px;">
+                             <span style="font-size:13px; background: #E5E5EA; color:#1D1D1F; padding:4px 10px; border-radius:6px; font-weight:bold; white-space: nowrap;">大模型发挥</span>
+                             <div style="font-size: 18px;">3. 融合包装：把生硬的手册知识润色成朋友般的关怀</div>
+                         </div>
+                         <div style="font-size: 13px; color: #8E8E93; border-top: 1px solid rgba(0,0,0,0.1); padding-top: 8px;">
+                            <i class="fa-solid fa-comment-dots"></i> 支撑技术：基于规则强约束的 ReAct 安全响应生成层
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- ==========================================
+         Slide 3: 功能生态
+         ========================================== -->
+    <div class="slide">
+        <div class="slide-header">
+            <div class="header-left">
+                <div class="chapter-line"><span class="chapter-title">Translating Empathy to Action</span></div>
+                <h2 class="slide-title">功能映射：让“情绪陪伴”拥有实体组件</h2>
+            </div>
+            <div class="slide-number">03</div>
+        </div>
+        
+        <div class="slide-content">
+            <!-- 左侧：对话引导设计 -->
+            <div class="col-narrow">
+                <h3 class="section-title">重写交互协议 (Protocol)</h3>
+                <p style="font-size: 20px; color: #515154; margin-bottom: 20px;">
+                    有别于通用大模型的 <code>Q -&gt; A</code> 问答模式，我们将对话的深层内核拧成了 <b>被倾听(Goal) -> 落动作(Action) -> 取反馈(Feedback)</b> 的强制专业闭环。用组件卡片夺舍纯文本。
+                </p>
+                <div class="img-placeholder" style="flex: 1; border-radius: 20px;">
+                    <i class="fa-regular fa-comments"></i>
+                    <span>多模态混排对话流</span>
+                    <p style="font-size: 16px;">建议配图：文字气泡夹杂引导卡片及校方引用的长截图</p>
+                </div>
+            </div>
+
+            <!-- 右侧：四个核 -->
+            <div class="col-wide">
+                <h3 class="section-title">四大核心功能套件 (反大模型顽疾)</h3>
+                <div class="ppt-grid-2x2">
+                    
+                    <!-- 行动工具核 (User-Run) -->
+                    <div style="display: flex; flex-direction: column; gap: 15px;">
+                        <div>
+                            <h4 style="font-size: 22px; margin: 0 0 6px 0; color: #1D1D1F;">1. 治愈大模型的“空泛冗长”</h4>
+                            <p style="font-size: 16px; color: #515154; margin: 0;">直接把洋洋万言压缩凝练为只需用户耗时 2 分钟聆听书写的微任务面板（如正念呼吸、情绪暴露卡），让安抚落地出声。</p>
+                        </div>
+                        <div class="img-placeholder" style="flex: 1;">
+                            <i class="fa-solid fa-bolt"></i>
+                            <span>前端交互动作组件</span>
+                            <p style="font-size: 14px">建议：正念音波播放或叙事填空卡</p>
+                        </div>
+                    </div>
+
+                    <!-- 分层筛查引擎 (User-Run) -->
+                    <div style="display: flex; flex-direction: column; gap: 15px;">
+                        <div>
+                            <h4 style="font-size: 22px; margin: 0 0 6px 0; color: #1D1D1F;">2. 治愈大模型的“随口瞎诊”</h4>
+                            <p style="font-size: 16px; color: #515154; margin: 0;">坚决剔除 AI 自主的违规诊断。只借由正规临床快筛表(PHQ/GAD)气泡探测状态，以此分流严重风险阈值，坚定“筛查不确诊”。</p>
+                        </div>
+                        <div class="img-placeholder" style="flex: 1;">
+                            <i class="fa-solid fa-list-check"></i>
+                            <span>嵌入式快筛气泡</span>
+                            <p style="font-size: 14px">建议：量表题目选项块</p>
+                        </div>
+                    </div>
+
+                    <!-- 知识检索中枢 (Agent-Run) -->
+                    <div style="display: flex; flex-direction: column; gap: 15px;">
+                        <div>
+                            <h4 style="font-size: 22px; margin: 0 0 6px 0; color: #1D1D1F;">3. 治愈大模型的“幻觉科普”</h4>
+                            <p style="font-size: 16px; color: #515154; margin: 0;">模型生成内容必须接受后置审计。前端所有医学与行为建议附带强源引图标，点击即可直接翻动校级指导册 PDF 扫描原始底页核验。</p>
+                        </div>
+                        <div class="img-placeholder" style="flex: 1;">
+                            <i class="fa-solid fa-book-open"></i>
+                            <span>溯源证据框</span>
+                            <p style="font-size: 14px">建议：点击放大阅读原始 PDF 版面截图</p>
+                        </div>
+                    </div>
+
+                    <!-- 记忆画像馆 (Agent-Run) -->
+                    <div style="display: flex; flex-direction: column; gap: 15px;">
+                        <div>
+                            <h4 style="font-size: 22px; margin: 0 0 6px 0; color: #1D1D1F;">4. 治愈大模型的“聊完即焚”</h4>
+                            <p style="font-size: 16px; color: #515154; margin: 0;">抛弃依赖不可控的全量口水历史语料拉取。采用仅提炼“客观事实与动作结果”的干净挂载库，重构连贯而冷峻的用户长程纵向人格。</p>
+                        </div>
+                        <div class="img-placeholder" style="flex: 1;">
+                            <i class="fa-solid fa-address-card"></i>
+                            <span>沉淀心灵长图谱</span>
+                            <p style="font-size: 14px">建议：情绪历程日历化视图或图谱概貌</p>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function scaleSlides() {
+            const slides = document.querySelectorAll('.slide');
+            const scale = Math.min(1, window.innerWidth / 1960);
+            
+            slides.forEach(slide => {
+                slide.style.transform = `scale(${scale})`;
+                slide.style.marginBottom = `-${1080 * (1 - scale)}px`; 
+            });
+        }
+        window.addEventListener('resize', scaleSlides);
+        document.addEventListener('DOMContentLoaded', scaleSlides);
+    </script>
+</body>
+</html>
