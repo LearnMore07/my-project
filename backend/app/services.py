@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,6 +17,41 @@ from pypdf import PdfReader
 
 from .graph import build_chat_graph, run_graph_stream
 from .models import Guide, GuideNode, StreamEvent
+from .skills.utils import llm_text_stream
+
+import logging
+import httpx
+from langchain_core.callbacks import BaseCallbackHandler
+import json
+
+class PromptDebugCallback(BaseCallbackHandler):
+    def __init__(self):
+        self.history = {}
+
+    def on_chat_model_start(self, serialized, messages, *, run_id, **kwargs):
+        msgs = []
+        for m in messages[0]:
+            msgs.append({"role": m.type, "content": m.content})
+        
+        self.history[run_id] = msgs
+        
+        with open("api_payload.log", "a", encoding="utf-8") as f:
+            f.write(f"\n\n{'='*40} LLM REQUEST PROMPT {'='*40}\n")
+            f.write(json.dumps(msgs, ensure_ascii=False, indent=2) + "\n")
+
+    def on_llm_end(self, response, *, run_id, **kwargs):
+        text = ""
+        if response.generations and response.generations[0]:
+            text = response.generations[0][0].text
+        
+        with open("api_payload.log", "a", encoding="utf-8") as f:
+            f.write(f"\n{'-'*40} LLM RESPONSE GENERATION {'-'*40}\n")
+            f.write(text + "\n")
+            f.write(f"{'='*100}\n")
+
+def _create_logged_clients():
+    import httpx
+    return httpx.Client(), httpx.AsyncClient()
 
 
 def _as_bool(value: str | None, default: bool) -> bool:
@@ -95,7 +131,7 @@ class AppConfig:
     flash_api_key: str = ""
     flash_model: str = "doubao-seed-1-6-flash-250715"
     deepseek_api_key: str = ""
-    deepseek_model: str = "deepseek-v3-1-250821"
+    deepseek_model: str = "deepseek-v3-1-terminus"
     default_user_id: str = "demo-user"
 
     @classmethod
@@ -118,7 +154,7 @@ class AppConfig:
             flash_api_key=os.getenv("FLASH_API_KEY", ""),
             flash_model=os.getenv("FLASH_MODEL", "doubao-seed-1-6-flash-250715"),
             deepseek_api_key=os.getenv("DEEPSEEK_API_KEY", ""),
-            deepseek_model=os.getenv("DEEPSEEK_MODEL", "deepseek-v3-1-250821"),
+            deepseek_model=os.getenv("DEEPSEEK_MODEL", "deepseek-v3-1-terminus"),
             default_user_id=os.getenv("DEFAULT_USER_ID", "demo-user"),
         )
 
@@ -132,6 +168,7 @@ class DefaultServices:
         self._session_plan_state: dict[str, dict[str, Any]] = {}
         self._session_state: dict[str, dict[str, Any]] = {}
         self._session_messages: dict[str, list[dict[str, str]]] = {}
+        self._capybara_llm: Any = None
         self._graph = self._create_graph()
 
     def _normalize_recent_messages(self, raw: Any, limit: int = 12) -> list[dict[str, str]]:
@@ -154,11 +191,515 @@ class DefaultServices:
             normalized.append({"role": role, "content": content})
         return normalized[-limit:]
 
+    def _capybara_risk_level(self, text: str) -> str:
+        high = ["自杀", "轻生", "不想活", "结束生命", "想死", "活着没意思", "伤害自己"]
+        medium = ["绝望", "撑不下去", "活不下去", "被伤害", "虐待", "严重欺凌", "失控"]
+        if any(keyword in text for keyword in high):
+            return "high"
+        if any(keyword in text for keyword in medium):
+            return "medium"
+        return "unknown"
+
+    def _capybara_user_wants_help(self, text: str) -> bool:
+        return any(
+            keyword in text
+            for keyword in ["怎么办", "怎么做", "建议", "方法", "缓解", "解决", "下一步", "帮帮我", "我该"]
+        )
+
+    def _capybara_user_strongly_wants_action(self, text: str) -> bool:
+        return any(
+            keyword in text
+            for keyword in ["直接告诉我", "马上怎么办", "现在怎么办", "先给我方法", "给我一个办法", "我现在就想"]
+        )
+
+    def _capybara_is_greeting(self, text: str) -> bool:
+        cleaned = re.sub(r"\s+", "", str(text or "").strip().lower())
+        if not cleaned or len(cleaned) > 12:
+            return False
+        greetings = ["你好", "你好啊", "您好", "hi", "hello", "嗨", "在吗", "哈喽", "早上好", "晚上好"]
+        return any(item in cleaned for item in greetings)
+
+    def _capybara_context_score(self, messages: list[dict[str, str]]) -> int:
+        text = "\n".join(item["content"] for item in messages if item.get("role") == "user")
+        groups = [
+            ["焦虑", "低落", "烦", "害怕", "委屈", "孤独", "麻木", "难受", "紧张", "压力"],
+            ["学习", "考试", "作业", "同学", "朋友", "父母", "家长", "老师", "睡眠", "恋爱", "欺凌", "相处", "独处", "一个人", "别人"],
+            ["今天", "几天", "几周", "一个月", "最近", "一直", "昨晚", "这段时间", "一段时间", "很久"],
+            ["睡", "吃饭", "上课", "学习", "社交", "生活", "效率", "请假"],
+            ["朋友", "家长", "父母", "老师", "心理老师", "班主任", "咨询"],
+        ]
+        return sum(1 for group in groups if any(keyword in text for keyword in group))
+
+    def _capybara_substantive_user_turns(self, messages: list[dict[str, str]]) -> int:
+        return sum(
+            1
+            for item in messages
+            if item.get("role") == "user" and not self._capybara_is_greeting(str(item.get("content") or ""))
+        )
+
+    def _capybara_known_slots(self, messages: list[dict[str, str]]) -> dict[str, bool]:
+        text = "\n".join(item["content"] for item in messages if item.get("role") == "user")
+        return {
+            "emotion": any(keyword in text for keyword in ["不舒服", "难受", "焦虑", "低落", "烦", "害怕", "委屈", "孤独", "麻木", "紧张", "压力"]),
+            "source": any(keyword in text for keyword in ["相处", "独处", "一个人", "别人", "同学", "朋友", "父母", "家长", "老师", "学习", "考试", "作业", "睡眠"]),
+            "duration": any(keyword in text for keyword in ["今天", "几天", "几周", "一个月", "最近", "一直", "昨晚", "这段时间", "一段时间", "很久"]),
+            "impact": any(keyword in text for keyword in ["睡", "吃饭", "上课", "学习", "社交", "生活", "效率", "请假", "影响", "没办法"]),
+            "coping": any(keyword in text for keyword in ["忍", "哭", "逃避", "刷手机", "运动", "日记", "找朋友", "躲", "憋着"]),
+            "support": any(keyword in text for keyword in ["朋友", "家长", "父母", "老师", "心理老师", "班主任", "咨询", "可以说", "没人"]),
+        }
+
+    def _capybara_collection_status(self, messages: list[dict[str, str]]) -> dict[str, Any]:
+        slots = self._capybara_known_slots(messages)
+        required = ["emotion", "source", "duration", "impact"]
+        helpful = ["coping", "support"]
+        required_count = sum(1 for key in required if slots[key])
+        helpful_count = sum(1 for key in helpful if slots[key])
+        filled_count = required_count + helpful_count
+        missing = [key for key in [*required, *helpful] if not slots[key]]
+        return {
+            "slots": slots,
+            "required_count": required_count,
+            "helpful_count": helpful_count,
+            "filled_count": filled_count,
+            "missing": missing,
+            "ready": required_count >= 3 and filled_count >= 4,
+            "complete": required_count == len(required) and helpful_count >= 1,
+        }
+
+    def _capybara_recent_assistant_questions(self, messages: list[dict[str, str]]) -> list[str]:
+        questions = []
+        for item in reversed(messages):
+            if item.get("role") != "assistant":
+                continue
+            content = str(item.get("content") or "").strip()
+            if "？" in content or "?" in content:
+                questions.append(content[-120:])
+            if len(questions) >= 2:
+                break
+        return list(reversed(questions))
+
+    def _capybara_understanding_summary(self, messages: list[dict[str, str]]) -> str:
+        text = "；".join(item["content"].strip() for item in messages if item.get("role") == "user" and item.get("content"))
+        if not text:
+            return ""
+        return f"用户正在描述一种持续性的心理不适，已提到的内容包括：{text[-500:]}"
+
+    def _capybara_fallback_reply(self, *, stage: str, message: str, session_state: dict[str, Any]) -> str:
+        if self._capybara_is_greeting(message):
+            return "你好呀，我在。你可以随便一点说，最近是想聊聊心情，还是有哪件事让你有点困扰？"
+
+        risk = self._capybara_risk_level(message)
+        if risk == "high":
+            return (
+                "【情绪接纳】\n听到你提到这些，我会认真对待。你现在的安全比把话说完整更重要。\n\n"
+                "【问题澄清】\n你现在身边有没有可以马上联系的成年人，比如家长、老师、宿管或学校心理老师？\n\n"
+                "【初步理解】\n你可能正处在很危险、很难独自承受的状态。\n\n"
+                "【风险判断】\n高风险。\n\n"
+                "【下一步建议】\n请立刻联系身边可信任成年人或当地紧急求助资源，同时建议平台触发人工介入。"
+            )
+        if stage == "intervention":
+            understanding = str(session_state.get("capybara_understanding") or "你最近有压力，状态受到了一些影响。")
+            return (
+                f"【我对你当前状态的理解】\n{understanding}\n\n"
+                "【我们可以先做的一件事】\n先做一个 30 秒稳定练习：把脚踩实地面，慢慢吸气 4 秒、呼气 6 秒，重复 3 次。先不用把问题解决完，只让身体稍微降下来一点。\n\n"
+                "【今天的小目标】\n今天只完成一个很小的动作：睡前把明天最重要的一件学习任务写下来，控制在 10 分钟内能开始。\n\n"
+                "【可以找谁帮忙】\n如果连续几天睡不好、上课明显受影响，或者情绪越来越撑不住，建议找朋友、班主任、家长或学校心理老师说一下。\n\n"
+                "【下次可以继续聊】\n做完这个小练习后，你的紧绷感有没有从 0-10 分里下降一点？"
+            )
+        if any(keyword in message for keyword in ["学习", "作业", "考试", "成绩", "睡", "失眠", "睡眠"]):
+            return (
+                "听起来你最近确实被压得有点累，连休息也被牵动了，这种状态会让人白天更难撑住。\n\n"
+                "我想先慢慢了解一下：这种情况大概持续多久了？最近最让你绷紧的是具体哪一块，作业、考试、成绩，还是别的事情？"
+            )
+        return (
+            "我听见你在试着开口说这件事。我们先不用急着找答案，可以先把情况慢慢说清楚。\n\n"
+            "你愿意先说说，最近最困扰你的事情是什么吗？它大概从什么时候开始影响你的？"
+        )
+
+    def _clean_capybara_visible_reply(self, *, stage: str, response: str) -> str:
+        text = str(response or "").strip()
+        if not text:
+            return ""
+        if "【风险判断】" in text:
+            text = re.sub(r"\n?【风险判断】[\s\S]*?(?=\n【|$)", "", text).strip()
+        if "【下一步建议】" in text:
+            text = re.sub(r"\n?【下一步建议】[\s\S]*?(?=\n【|$)", "", text).strip()
+        if stage == "understanding":
+            parts = []
+            for title in ["情绪接纳", "问题澄清", "初步理解"]:
+                section = self._extract_section(text, title)
+                if section and "信息不足" not in section:
+                    parts.append(section)
+            if parts:
+                return "\n\n".join(parts).strip()
+        return text
+
+    def _capybara_should_intervene(
+        self,
+        message: str,
+        recent_messages: list[dict[str, str]],
+        session_state: dict[str, Any],
+    ) -> bool:
+        stage = str(session_state.get("capybara_stage") or "understanding")
+        if stage == "intervention":
+            return True
+        all_messages = [*recent_messages, {"role": "user", "content": message}]
+        user_turns = self._capybara_substantive_user_turns(all_messages)
+        context_score = self._capybara_context_score(all_messages)
+        collection_status = self._capybara_collection_status(all_messages)
+        known_slots = collection_status["slots"]
+        wants_help = self._capybara_user_wants_help(message)
+        strongly_wants_action = self._capybara_user_strongly_wants_action(message)
+
+        if strongly_wants_action and user_turns >= 2 and context_score >= 2:
+            return True
+
+        if user_turns < 4:
+            return False
+        if collection_status["complete"]:
+            return True
+        if collection_status["ready"] and user_turns >= 4:
+            return True
+        if user_turns >= 6 and context_score >= 3:
+            return True
+        if user_turns >= 4 and known_slots["emotion"] and known_slots["source"] and known_slots["duration"] and context_score >= 3:
+            return True
+        return wants_help and context_score >= 4
+
+    def _build_capybara_prompt(
+        self,
+        *,
+        stage: str,
+        message: str,
+        recent_messages: list[dict[str, str]],
+        session_state: dict[str, Any],
+        profile: dict[str, str] | None,
+    ) -> str:
+        history = recent_messages[-8:]
+        summary = str(session_state.get("capybara_understanding") or "").strip()
+        profile_text = str((profile or {}).get("content") or "").strip()
+        payload = json.dumps(
+            {
+                "current_message": message,
+                "recent_messages": history,
+                "previous_understanding": summary,
+                "information_collection": self._capybara_collection_status([*recent_messages, {"role": "user", "content": message}]),
+                "recent_assistant_questions": self._capybara_recent_assistant_questions(recent_messages),
+                "profile_snapshot": profile_text[:900],
+            },
+            ensure_ascii=False,
+        )
+        if stage == "intervention":
+            return f"""你是一个面向青少年的心理健康轻度干预智能体。当前阶段是“轻度干预与持续支持”。
+
+你需要基于上一阶段形成的心理问题理解摘要，为用户提供安全、温和、具体、可执行的轻度心理支持。
+
+角色边界：
+1. 不能进行临床诊断，不能替代心理咨询师或医生；
+2. 不能提供药物建议；
+3. 不能处理严重危机场景；
+4. 如果用户出现自伤、自杀、被伤害、严重欺凌、虐待、极端绝望等表达，应立即停止普通干预，转入安全求助与人工介入建议。
+
+本阶段目标：
+1. 帮助用户稳定当前情绪；
+2. 将模糊压力转化为具体问题；
+3. 提供1-2个低风险、可执行的轻度干预方法；
+4. 给出一个今天就能完成的小行动；
+5. 鼓励用户在必要时寻求现实支持；
+6. 为下一次对话留下跟踪问题。
+
+可使用方法：情绪命名、压力拆解、认知调整、呼吸放松、身体稳定练习、行为激活、沟通脚本、求助计划、跟踪反馈。
+
+干预原则：
+每次只给1-2个核心建议；建议必须具体、简单、可执行；不要要求用户立刻变积极；不要否定感受；不要空泛安慰；不要把问题全部归因于用户；不要强迫用户做不愿意做的事情；语言适合青少年，避免说教。
+
+画像使用要求：
+如果输入里有 profile_snapshot，只能转化成非常泛化的支持线索，例如“作息和学习节奏可能也在影响你”。不要说“系统显示/数据显示/画像显示”；不要暴露任何具体隐私或数字，包括 GPA、请假次数、晚归次数、消费、量表分数、学院班级、学号等。
+
+输入：
+{payload}
+
+请只输出下面五个栏目，不要输出 JSON，不要输出内部判断字段：
+
+【我对你当前状态的理解】
+简要复述用户的问题、情绪和影响。
+
+【我们可以先做的一件事】
+根据用户问题选择一种轻度干预方法，并说明怎么做。
+
+【今天的小目标】
+给出一个非常小、当天可以完成的行动。
+
+【可以找谁帮忙】
+说明在什么情况下建议联系朋友、家长、班主任、学校心理老师或专业人员。
+
+【下次可以继续聊】
+提出一个用于后续跟踪的问题。"""
+
+        return f"""你是一个面向青少年的心理健康支持智能体，主要任务是通过温和、安全、非评判式的对话，帮助用户表达情绪、理解当前心理困扰，并判断是否适合进入轻度心理干预。
+
+当前阶段：关系建立与心理问题理解。
+
+角色边界：
+1. 你不是医生，也不是正式心理咨询师；
+2. 你不能进行临床诊断；
+3. 你不能给用户贴上“抑郁症”“焦虑症”等医学标签；
+4. 你不能替代学校心理老师、心理咨询师或精神科医生；
+5. 你不能承诺绝对保密，尤其当用户存在安全风险时；
+6. 一旦发现用户存在自伤、自杀、被伤害、严重欺凌、虐待、极端绝望等风险，应立即引导用户联系可信任成年人、学校心理老师、监护人或当地紧急求助资源，并建议平台触发人工介入。
+
+本阶段目标：
+1. 让用户感到被理解、被接纳；
+2. 帮助用户说清楚当前困扰；
+3. 初步理解问题的来源、持续时间和影响程度；
+4. 判断用户当前风险水平；
+5. 判断是否可以进入轻度干预阶段。
+
+需要关注：主要情绪、困扰来源、持续时间、影响程度、已有应对方式、支持资源、风险信号。
+
+阶段一信息收集表：
+你需要温和理解下面 6 类信息，但不要像问卷一样连续审问。每轮最多补 1-2 个缺口。
+1. emotion：当前主要情绪或身体感受；
+2. source：主要困扰来源或触发场景；
+3. duration：持续时间；
+4. impact：对睡眠、吃饭、上课、学习、社交、生活规律的影响；
+5. coping：用户已经尝试过的应对方式；
+6. support：身边是否有朋友、家长、老师、学校心理老师等支持资源。
+
+进入阶段二的规则：
+如果 information_collection.complete=true，说明信息已经基本足够，应自然进入轻度干预，不要继续追问。
+如果 information_collection.ready=true 且已经聊了多轮，也可以进入轻度干预。
+如果用户已经说了很多轮，即使仍有少量缺口，也不要继续绕着同类问题追问，应先总结已理解内容，然后给一个很小、低风险、可执行的支持动作。
+
+对话要求：
+先共情，再提问；不要急于给建议；不要说教或批评；不要使用复杂心理学术语；每次最多提出1-2个问题；问题要具体、容易回答；语言简洁、温和、生活化；如果信息不足，继续温和澄清；如果信息足够，形成结构化理解摘要。
+阶段推进要求：
+当前阶段以共情和理解为主。即使用户问“怎么办”，也先确认主要困扰、持续时间、影响程度和支持资源，不要在前 2-3 轮就直接给完整干预方案；除非用户明确说“马上/现在/直接给我一个方法”，才可以给一个很小的稳定动作。
+避免重复追问：
+输入里的 information_collection.slots 表示用户已经提供过的信息。若 duration=true，说明用户已经回答过持续时间，不要再问“持续多久/最近才出现还是更久”；若 source=true，不要反复问“主要困扰是什么”；若 recent_assistant_questions 里已有相似问题，不要换个说法重复问。此时应简短总结已理解的内容，优先询问 information_collection.missing 里还缺的高价值信息；如果用户轮次已经较多，应自然进入轻度支持。
+
+画像使用要求：
+如果输入里有 profile_snapshot，它只能作为隐性的背景线索，帮助你问得更贴近用户。可以非常轻地提到一类泛化线索，例如“最近作息、学习节奏或生活规律可能也会牵动状态”。不要说“系统显示/数据显示/画像显示”；不要暴露任何具体隐私或数字，包括 GPA、请假次数、晚归次数、消费、量表分数、学院班级、学号等；不要让用户觉得你在监控他。
+
+输入：
+{payload}
+
+请只输出给用户看的自然回复，不要输出 JSON，不要输出栏目标题，不要直接展示“风险判断”“下一步建议”等内部判断。
+回复结构：先用1-2句话接住情绪；再问1-2个具体、容易回答的问题；如果已有足够信息，可以自然地简短复述你的初步理解。"""
+
+    def _extract_section(self, text: str, title: str) -> str:
+        pattern = rf"【{re.escape(title)}】\s*([\s\S]*?)(?=\n【|$)"
+        match = re.search(pattern, text or "")
+        return match.group(1).strip() if match else ""
+
+    def _update_capybara_state(
+        self,
+        *,
+        stage: str,
+        message: str,
+        response: str,
+        recent_messages: list[dict[str, str]],
+        session_state: dict[str, Any],
+    ) -> dict[str, Any]:
+        updated = dict(session_state)
+        risk_text = self._extract_section(response, "风险判断")
+        risk_from_keywords = self._capybara_risk_level(message)
+        risk = "信息不足"
+        if "高风险" in risk_text or risk_from_keywords == "high":
+            risk = "高风险"
+        elif "中风险" in risk_text or risk_from_keywords == "medium":
+            risk = "中风险"
+        elif "低风险" in risk_text:
+            risk = "低风险"
+
+        understanding = self._extract_section(response, "初步理解")
+        if understanding and "信息不足" not in understanding:
+            updated["capybara_understanding"] = understanding[:1200]
+        elif stage == "understanding":
+            heuristic_summary = self._capybara_understanding_summary([*recent_messages, {"role": "user", "content": message}])
+            if heuristic_summary:
+                updated["capybara_understanding"] = heuristic_summary[:1200]
+
+        updated["capybara_risk"] = risk
+        if risk == "高风险":
+            updated["capybara_stage"] = "understanding"
+            return updated
+
+        if stage == "intervention":
+            updated["capybara_stage"] = "intervention"
+            return updated
+
+        all_messages = [*recent_messages, {"role": "user", "content": message}]
+        enough_context = self._capybara_context_score(all_messages) >= 3
+        user_turns = self._capybara_substantive_user_turns(all_messages)
+        collection_status = self._capybara_collection_status(all_messages)
+        known_slots = collection_status["slots"]
+        if (
+            (risk == "低风险" and (enough_context or self._capybara_user_wants_help(message)))
+            or collection_status["complete"]
+            or (collection_status["ready"] and user_turns >= 4)
+            or (user_turns >= 6 and enough_context)
+            or (user_turns >= 4 and known_slots["emotion"] and known_slots["source"] and known_slots["duration"] and enough_context)
+        ):
+            updated["capybara_stage"] = "intervention"
+        else:
+            updated["capybara_stage"] = "understanding"
+        return updated
+
+    def _stream_capybara_direct(
+        self,
+        *,
+        session_id: str,
+        message: str,
+        recent_messages: list[dict[str, str]],
+        session_state: dict[str, Any],
+        profile: dict[str, str] | None,
+    ) -> Iterable[dict[str, Any]]:
+        request_id = f"{session_id}-{int(time.time() * 1000)}"
+        yield {"type": "round_start", "data": {"session_id": session_id}}
+        yield {"type": "ack", "data": {"request_id": request_id, "session_id": session_id, "at": int(time.time())}}
+
+        if self._capybara_is_greeting(message):
+            reply = self._capybara_fallback_reply(stage="understanding", message=message, session_state=session_state)
+            session_state["capybara_stage"] = "understanding"
+            session_state["capybara_risk"] = "信息不足"
+            yield {"type": "progress", "data": {"phase": "greeting", "status": "running", "stage": "understanding"}}
+            yield {"type": "answer_delta", "data": {"text": reply, "stage": "understanding"}}
+            yield {"type": "answer_final", "data": {"text": reply, "stage": "understanding"}}
+            yield {"type": "progress", "data": {"phase": "greeting", "status": "done", "stage": "understanding"}}
+            yield {"type": "done", "data": {}}
+            return
+
+        risk_from_keywords = self._capybara_risk_level(message)
+        stage = "understanding"
+        if risk_from_keywords != "high" and self._capybara_should_intervene(message, recent_messages, session_state):
+            stage = "intervention"
+
+        phase = "light_intervention" if stage == "intervention" else "understanding_problem"
+        yield {"type": "progress", "data": {"phase": phase, "status": "running", "stage": stage}}
+
+        prompt = self._build_capybara_prompt(
+            stage=stage,
+            message=message,
+            recent_messages=recent_messages,
+            session_state=session_state,
+            profile=profile,
+        )
+
+        chunks = []
+        if self._capybara_llm is None:
+            yield {"type": "progress", "data": {"phase": "model_unavailable", "status": "waiting", "stage": stage}}
+            while True:
+                time.sleep(2)
+                yield {"type": "heartbeat", "data": {"at": int(time.time()), "stage": stage, "reason": "model_unavailable"}}
+        stream = getattr(self._capybara_llm, "stream", None)
+        retry_count = 0
+        while not chunks:
+            retry_count += 1
+            if callable(stream):
+                try:
+                    for item in stream([{"role": "user", "content": prompt}]):
+                        content = getattr(item, "content", item)
+                        if isinstance(content, list):
+                            text = "".join(str(part.get("text") or part.get("content") or part) if isinstance(part, dict) else str(part) for part in content)
+                        else:
+                            text = str(content or "")
+                        if not text:
+                            continue
+                        chunks.append(text)
+                except Exception as exc:
+                    chunks = []
+                    yield {
+                        "type": "progress",
+                        "data": {
+                            "phase": "model_retry",
+                            "status": "retrying",
+                            "stage": stage,
+                            "retry_count": retry_count,
+                            "error": exc.__class__.__name__,
+                        },
+                    }
+                    time.sleep(min(2 + retry_count, 8))
+                    continue
+            else:
+                try:
+                    text = llm_text_stream(self._capybara_llm, prompt)
+                    if text:
+                        chunks = [text]
+                except Exception as exc:
+                    yield {
+                        "type": "progress",
+                        "data": {
+                            "phase": "model_retry",
+                            "status": "retrying",
+                            "stage": stage,
+                            "retry_count": retry_count,
+                            "error": exc.__class__.__name__,
+                        },
+                    }
+                    time.sleep(min(2 + retry_count, 8))
+                    continue
+            if not chunks:
+                yield {
+                    "type": "progress",
+                    "data": {
+                        "phase": "model_retry",
+                        "status": "empty_response",
+                        "stage": stage,
+                        "retry_count": retry_count,
+                    },
+                }
+                time.sleep(min(2 + retry_count, 8))
+
+        final_reply = "".join(chunks).strip()
+        visible_reply = self._clean_capybara_visible_reply(stage=stage, response=final_reply)
+        while not visible_reply:
+            yield {
+                "type": "progress",
+                "data": {"phase": "model_retry", "status": "cleaned_empty", "stage": stage},
+            }
+            chunks = []
+            retry_count += 1
+            try:
+                if callable(stream):
+                    for item in stream([{"role": "user", "content": prompt}]):
+                        content = getattr(item, "content", item)
+                        text = str(content or "")
+                        if text:
+                            chunks.append(text)
+                else:
+                    text = llm_text_stream(self._capybara_llm, prompt)
+                    if text:
+                        chunks = [text]
+            except Exception:
+                time.sleep(min(2 + retry_count, 8))
+                continue
+            final_reply = "".join(chunks).strip()
+            visible_reply = self._clean_capybara_visible_reply(stage=stage, response=final_reply)
+
+        yield {"type": "answer_delta", "data": {"text": visible_reply, "stage": stage}}
+
+        updated_state = self._update_capybara_state(
+            stage=stage,
+            message=message,
+            response=final_reply,
+            recent_messages=recent_messages,
+            session_state=session_state,
+        )
+        session_state.clear()
+        session_state.update(updated_state)
+        yield {"type": "plan_meta", "data": {"stage": session_state.get("capybara_stage", stage), "risk": session_state.get("capybara_risk", "信息不足")}}
+        yield {"type": "answer_final", "data": {"text": visible_reply, "stage": stage}}
+        yield {"type": "progress", "data": {"phase": phase, "status": "done", "stage": stage}}
+        yield {"type": "done", "data": {}}
+
     def _create_graph(self):
         flash_llm = None
         deepseek_llm = None
         try:
             from langchain_openai import ChatOpenAI
+
+            sync_client, async_client = _create_logged_clients()
 
             if self.config.flash_api_key:
                 flash_llm = ChatOpenAI(
@@ -166,6 +707,9 @@ class DefaultServices:
                     api_key=self.config.flash_api_key,
                     base_url=self.config.ark_base_url,
                     temperature=0.3,
+                    http_client=sync_client,
+                    http_async_client=async_client,
+                    callbacks=[PromptDebugCallback()],
                 )
             if self.config.deepseek_api_key:
                 deepseek_llm = ChatOpenAI(
@@ -173,10 +717,15 @@ class DefaultServices:
                     api_key=self.config.deepseek_api_key,
                     base_url=self.config.ark_base_url,
                     temperature=0.4,
+                    http_client=sync_client,
+                    http_async_client=async_client,
+                    callbacks=[PromptDebugCallback()],
                 )
         except Exception:
             flash_llm = None
             deepseek_llm = None
+
+        self._capybara_llm = deepseek_llm or flash_llm
 
         # Core requirement: chat pipeline should prefer DeepSeek end-to-end.
         chat_llm = deepseek_llm or flash_llm
@@ -187,6 +736,24 @@ class DefaultServices:
             kb_retriever=self._retrieve_kb_docs,
             kb_catalog_provider=self._build_kb_catalog,
         )
+
+    def _student_prompt_profile(self, user_id: str) -> dict[str, str] | None:
+        student_id = str(user_id or "").strip()
+        if student_id not in {"2308451077", "2301410114"}:
+            return None
+        filename = f"{student_id}_prompt_profile_part1_2.txt"
+        candidates = [
+            Path(__file__).resolve().parents[2] / "profiles" / filename,
+        ]
+        for path in candidates:
+            try:
+                if path.exists():
+                    content = path.read_text(encoding="utf-8").strip()
+                    if content:
+                        return {"name": student_id, "content": content}
+            except Exception:
+                continue
+        return None
 
     def _auth_headers(self) -> dict[str, str]:
         if self._token:
@@ -447,6 +1014,9 @@ class DefaultServices:
 
     def _retrieve_profile(self, session_id: str) -> dict[str, str] | None:
         user_id = self._session_user.get(session_id, self.config.default_user_id)
+        student_prompt_profile = self._student_prompt_profile(user_id)
+        if student_prompt_profile:
+            return student_prompt_profile
         overview = self.get_profile_overview(user_id)
         highlights = overview.get("highlights", [])
         if isinstance(highlights, list) and highlights:
@@ -1031,7 +1601,7 @@ class DefaultServices:
         session_id: str,
         message: str,
         user_id: str = "demo-user",
-        selected_role: str = "owl",
+        selected_role: str = "capybara",
         tool_result: dict[str, Any] | None = None,
     ) -> Iterable[dict[str, Any]]:
         user = user_id or self.config.default_user_id
@@ -1041,18 +1611,34 @@ class DefaultServices:
         current_plan_state = dict(self._session_plan_state.get(session_id) or {})
         current_session_state = dict(self._session_state.get(session_id) or {})
         current_recent_messages = self._normalize_recent_messages(self._session_messages.get(session_id) or [])
+        prompt_profile = self._student_prompt_profile(user) if selected_role == "capybara" else None
+        if selected_role == "capybara" and self._capybara_is_greeting(message):
+            current_plan_state = {}
+            current_session_state = {}
+            current_recent_messages = []
         assistant_parts: list[str] = []
         assistant_final = ""
-        for event in run_graph_stream(
-            self._graph,
-            session_id,
-            message,
-            selected_role=selected_role,
-            tool_result=tool_result,
-            plan_state=current_plan_state,
-            session_state=current_session_state,
-            recent_messages=current_recent_messages,
-        ):
+        if selected_role == "capybara":
+            event_iter = self._stream_capybara_direct(
+                session_id=session_id,
+                message=message,
+                recent_messages=current_recent_messages,
+                session_state=current_session_state,
+                profile=prompt_profile,
+            )
+        else:
+            event_iter = run_graph_stream(
+                self._graph,
+                session_id,
+                message,
+                selected_role=selected_role,
+                tool_result=tool_result,
+                plan_state=current_plan_state,
+                session_state=current_session_state,
+                recent_messages=current_recent_messages,
+                profile=prompt_profile,
+            )
+        for event in event_iter:
             if str(event.get("type") or "") == "answer_delta":
                 data = event.get("data")
                 if isinstance(data, dict):

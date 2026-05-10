@@ -1,9 +1,9 @@
 import { useState, useRef, useEffect } from "react";
-import { User, Flame, Sparkles, Mic, Plus, Send } from "lucide-react";
+import { User, Flame, Sparkles, Mic, Plus, Send, LogOut } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { StorybookOverlay } from "./StorybookOverlay";
 import { AgentMessageBubble } from "./AgentMessageBubble";
-import { RoleSwitcher } from "./RoleSwitcher";
+import { CameraEmotionWidget } from "./CameraEmotionWidget";
 import { cn } from "../utils";
 import type { ActionCard, HalfScreen, Message, MoodRecord, RetrievedDoc } from "../App";
 import type { AgentRole } from "../api";
@@ -43,6 +43,7 @@ interface HomeProps {
   onOpenGuide: (doc: RetrievedDoc) => void;
   onStartActionCard: (card: ActionCard) => void;
   onSkipActionCard?: (card: ActionCard) => void;
+  onLogout: () => void;
 }
 
 export function Home({
@@ -58,6 +59,7 @@ export function Home({
   onOpenGuide,
   onStartActionCard,
   onSkipActionCard,
+  onLogout,
 }: HomeProps) {
   const [inputText, setInputText] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -224,7 +226,7 @@ export function Home({
     ]
   };
 
-  const currentConfig = selectedRole === "owl" ? owlConfig : capybaraConfig;
+  const currentConfig = capybaraConfig;
 
   const animationVariants = {
     initial: (direction: "left" | "right") => ({
@@ -255,11 +257,9 @@ export function Home({
         </button>
 
         <div className="flex-1 flex justify-center">
-          <RoleSwitcher
-            selectedRole={selectedRole}
-            roleLocked={roleLocked}
-            onSelectRole={handleSelectRoleWithDirection}
-          />
+          <div className="rounded-full border border-white/50 bg-white/40 px-4 py-1.5 text-sm font-semibold text-[#D97757] shadow-sm backdrop-blur-md">
+            水豚陪伴
+          </div>
         </div>
 
         <div className={cn("flex shrink-0 items-center gap-1 bg-white/30 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/40 shadow-sm text-sm font-medium transition-colors", selectedRole === "capybara" ? "text-[#D97757]" : "text-slate-700")}>
@@ -267,6 +267,17 @@ export function Home({
           <span>{calculateStreak(moodRecords)}天</span>
         </div>
       </div>
+
+      <button
+        onClick={onLogout}
+        className="absolute left-4 top-16 z-20 flex h-10 w-10 items-center justify-center rounded-full border border-white/40 bg-white/35 text-slate-600 shadow-sm backdrop-blur-md transition-colors hover:bg-white/55"
+        aria-label="退出登录"
+        title="退出登录"
+      >
+        <LogOut className="h-5 w-5" />
+      </button>
+
+      <CameraEmotionWidget />
 
       {/* Middle: Capybara Companion & Chat Area */}
       <div
@@ -460,7 +471,7 @@ export function Home({
       {/* Side: Explore Widget */}
       <button
         onClick={() => openHalfScreen("explore")}
-        className="absolute right-4 top-1/3 w-12 h-12 bg-white/40 backdrop-blur-md rounded-full flex items-center justify-center shadow-lg border border-white/50 animate-bounce z-20 hover:scale-105 transition-transform"
+        className="absolute right-4 top-[27rem] w-12 h-12 bg-white/40 backdrop-blur-md rounded-full flex items-center justify-center shadow-lg border border-white/50 animate-bounce z-20 hover:scale-105 transition-transform"
       >
         <span className="text-xl">🔮</span>
         <div className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-rose-400 rounded-full border-2 border-white" />

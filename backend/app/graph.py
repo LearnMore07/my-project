@@ -614,10 +614,11 @@ def build_chat_graph(
             "defer_reason": str(state.get("defer_reason") or ""),
             "core_mode": "init",
             "current_loop_index": int(state.get("current_loop_index")) if isinstance(state.get("current_loop_index"), int) else -1,
-            "active_ip": str(state.get("active_ip") or "owl"),
+            "active_ip": str(state.get("active_ip") or "capybara"),
             "reasoning_steps": list(state.get("reasoning_steps") or []),
             "kb_docs": list(state.get("kb_docs") or []),
             "profile_content": str(state.get("profile_content") or ""),
+            "profile_snapshot": str(state.get("profile_snapshot") or ""),
             "plan_state": plan_state,
             "session_state": session_state,
             "recent_messages": recent_messages,
@@ -628,7 +629,7 @@ def build_chat_graph(
 
     def _core_step(state: ChatState, mode: str) -> ChatState:
         message = state["message"]
-        active_ip = state.get("active_ip", "owl")
+        active_ip = state.get("active_ip", "capybara")
         steps = list(state.get("reasoning_steps") or [])
         llm_count = int(state.get("llm_call_count") or 0) + 1
         llm_budget = int(state.get("llm_budget") or 3)
@@ -653,13 +654,14 @@ def build_chat_graph(
                 return
             _emit_stream_event(state, "answer_delta", {"text": delta, "loop_index": loop_index})
 
+        profile_snapshot = str(state.get("profile_snapshot") or state.get("profile_content") or "")
         core_result = run_skill_core(
             context={
                 "message": message,
                 "active_ip": active_ip,
                 "is_greeting": is_greeting,
-                "profile_loaded": bool(state.get("profile_content")),
-                "profile_snapshot": state.get("profile_content", ""),
+                "profile_loaded": bool(profile_snapshot),
+                "profile_snapshot": profile_snapshot,
                 "kb_docs": list(state.get("kb_docs") or []),
                 "tool_result": dict(state.get("tool_result") or {}),
                 "action_card": dict(state.get("action_card") or {}),
@@ -1041,11 +1043,12 @@ def run_graph_stream(
     graph: Any,
     session_id: str,
     message: str,
-    selected_role: str = "owl",
+    selected_role: str = "capybara",
     tool_result: dict[str, Any] | None = None,
     plan_state: dict[str, Any] | None = None,
     session_state: dict[str, Any] | None = None,
     recent_messages: list[dict[str, str]] | None = None,
+    profile: dict[str, str] | None = None,
 ):
     request_id = f"{session_id}-{int(time.time() * 1000)}"
     yield {"type": "round_start", "data": {"session_id": session_id}}
@@ -1067,6 +1070,7 @@ def run_graph_stream(
     sentinel = object()
     worker_result: dict[str, Any] = {}
     delta_loop_indices: set[int] = set()
+    delta_text_by_loop: dict[int, list[str]] = {}
 
     def _stream_writer(event: dict[str, Any]) -> None:
         if not isinstance(event, dict):
@@ -1079,15 +1083,19 @@ def run_graph_stream(
                 {
                     "session_id": session_id,
                     "message": message,
-                    "active_ip": selected_role if selected_role in {"owl", "capybara"} else "owl",
+                    "active_ip": selected_role if selected_role in {"owl", "capybara"} else "capybara",
                     "tool_result": tool_result or {},
                     "plan_state": _normalize_plan_state(plan_state or {}),
                     "session_state": dict(session_state or {}),
                     "recent_messages": _normalize_recent_messages(recent_messages or []),
+                    "profile_snapshot": str((profile or {}).get("content") or ""),
                     "stream_writer": _stream_writer,
                 }
             )
         except Exception as exc:
+            import traceback
+            print(f"Worker error: {exc}")
+            traceback.print_exc()
             worker_result["error"] = exc
         finally:
             queue.put(sentinel)
@@ -1113,12 +1121,23 @@ def run_graph_stream(
                 loop_idx_raw = data.get("loop_index")
                 if isinstance(loop_idx_raw, int):
                     delta_loop_indices.add(loop_idx_raw)
+                    delta_text_by_loop.setdefault(loop_idx_raw, []).append(str(data.get("text") or ""))
                 elif isinstance(loop_idx_raw, str) and loop_idx_raw.strip().isdigit():
-                    delta_loop_indices.add(int(loop_idx_raw.strip()))
+                    loop_idx = int(loop_idx_raw.strip())
+                    delta_loop_indices.add(loop_idx)
+                    delta_text_by_loop.setdefault(loop_idx, []).append(str(data.get("text") or ""))
         yield item
     worker.join(timeout=1)
 
     if "result" not in worker_result:
+        if delta_loop_indices:
+            final_loop_index = max(delta_loop_indices)
+            final_reply = "".join(delta_text_by_loop.get(final_loop_index, [])).strip()
+            if final_reply:
+                yield {"type": "answer_final", "data": {"text": final_reply, "loop_index": final_loop_index}}
+            yield {"type": "progress", "data": {"phase": "composing_reply", "status": "done", "loop_index": final_loop_index}}
+            yield {"type": "done", "data": {}}
+            return
         fallback = "我在这里。我们可以先从你现在最强烈的感受开始。"
         yield {"type": "loop_start", "data": {"loop_index": 0, "mode": "init"}}
         for chunk in _chunk_text(fallback):

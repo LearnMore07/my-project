@@ -30,7 +30,7 @@ class ChatRequest(BaseModel):
     session_id: str = Field(min_length=1)
     message: str = Field(min_length=1)
     user_id: str = Field(default="demo-user", min_length=1)
-    selected_role: Literal["owl", "capybara"] = "owl"
+    selected_role: Literal["owl", "capybara"] = "capybara"
     tool_result: dict[str, Any] | None = None
 
 

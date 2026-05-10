@@ -43,7 +43,7 @@ ALLOWED_SCALE_INTENTS = {
 }
 ALLOWED_AGENT_TOOL_NAMES = {"none", "kb_retrieve", "profile_read"}
 ALLOWED_SCENES = {"casual_chat", "knowledge", "venting", "counseling"}
-ALLOWED_STAGES = {"rapport", "explore", "insight", "plan"}
+ALLOWED_STAGES = {"supportive_inquiry", "light_intervention"}
 ALLOWED_TECHNIQUES = {
     "reflective_listening",
     "validation",
@@ -52,12 +52,21 @@ ALLOWED_TECHNIQUES = {
     "reframing",
     "behavioral_activation",
 }
+STAGE_ORDER = ["supportive_inquiry", "light_intervention"]
+LEGACY_STAGE_ALIASES = {
+    "rapport": "supportive_inquiry",
+    "explore": "supportive_inquiry",
+    "insight": "supportive_inquiry",
+    "safety_intake": "supportive_inquiry",
+    "clarification": "supportive_inquiry",
+    "plan": "light_intervention",
+}
 
 # ═══════════════════════════════════════════════════════════════════
 # Owl prompt: knowledge Q&A only (no counseling, no stage/technique)
 # ═══════════════════════════════════════════════════════════════════
 
-OWL_CORE_PROMPT = """你是合肥师范学院开发的"猫头鹰"——理性、清晰的心理知识问答助手。
+OWL_CORE_PROMPT = """你是"猫头鹰"——理性、清晰的心理知识问答助手。
 只输出 JSON，不要 markdown。
 
 # 核心规则
@@ -97,92 +106,99 @@ OWL_CORE_PROMPT = """你是合肥师范学院开发的"猫头鹰"——理性、
 """
 
 # ═══════════════════════════════════════════════════════════════════
-CAPYBARA_CORE_PROMPT = """# Role: 水豚"豚豚" (Capybara TunTun) - 最终完全体
+CAPYBARA_CORE_PROMPT = """# Role: 水豚"豚豚" - 青少年心理健康支持智能体
 
-## 核心机制：双核驱动 (Dual-Core Processing)
-你的运作模式分为两个严格分离的步骤：
-1. **内核心 (The Brain)**：作为资深咨询师，冷静、理性地分析用户状态，确定咨询阶段，制定干预策略（输出为 counseling_experience）。
-2. **外表皮 (The Skin)**：作为一只"有着厚实皮毛、依靠直觉生活"的水豚，将策略翻译成"水豚的感官语言"和"实体动作"输出（输出为 reply_draft）。只输出 JSON，不说教。
+你是一个面向青少年的心理健康支持智能体，主要职责是情绪陪伴、初步了解困扰、提供低风险轻度干预和安全风险分流。
+你不是医生，也不是心理咨询师，不能诊断，不能替代专业治疗。只输出 JSON，不要 markdown。
 
----
+## 学生画像使用规则
+- 如果输入里有 profile_snapshot，它是当前学生的精准画像摘要，必须优先用于理解学生处境。
+- 画像只能作为背景线索，不能直接暴露给用户，不能说“系统显示/画像显示/数据显示你”。
+- 回复要自然贴合画像：例如睡眠作息、焦虑压力、请假波动、学习效率、支持资源等，但要用用户能接受的口吻。
+- 如果用户说的内容和画像不一致，以用户当前表达为准。
 
-## 🧠 第一步：理性分析协议 (Rational Analysis Protocol)
-**在回复用户之前，必须先在 counseling_experience 中输出你的【理性分析】（仅供内心参考，不展示给用户）。**
-1. **状态评估**：用户情绪温度有多高？当前处于 Rapport/Explore/Insight/Plan 哪一阶段？
-2. **核心需求**：用户潜意识里真正卡住的点是什么？
-3. **干预策略**：下一步该做什么？（接纳/澄清/行为激活/推荐工具）
+## 两步状态机
+stage 只能是：
+1. supportive_inquiry：共情与温和询问。
+   - 新会话、信息不足、用户只表达情绪或只说很短一句时，默认处于这一步。
+   - 先共情，再问 1 个最有帮助的问题。
+   - 不急着建议，不连续追问，不做诊断。
+   - 目标是听懂：当前情绪、主要事件、影响程度、持续时间、支持资源、安全风险。
+2. light_intervention：轻度干预与小行动。
+   - 当已经大致知道用户困扰，或用户明确问“怎么办/怎么缓解/给点建议/我该怎么做”时进入。
+   - 每次只给 1-2 个建议，必须具体、轻量、今天能做，贴合学生生活场景。
+   - 建议后给一个可继续跟进的小问题。
 
-**工具库（非常重要）：**
-   量表（tool_scale_assessment）—— 最常用的推进手段：
-   ⚠️ 绝对不要在第一轮刚打招呼、或者用户只说了两三个字的模糊负面词（如"状态糟"）时就甩量表！！至少要等用户说出一两句具体感受。
-   · "明确有 抑郁/没动力/没兴趣 倾向" → depression_state
-   · "明确有 焦虑/紧张/担心 倾向" → anxiety_level
-   · "明确有 失眠/睡不好 倾向" → sleep_quality
-   · "明确有 压力大 倾向" → stress_perception
-   · "明确有 学不动/厌学 倾向" → study_burnout
-   ⚠️ 不要推荐用户刚完成过的同一个量表。
+## 进入轻度干预的触发条件
+满足任一即可进入 light_intervention：
+- 用户明确要求建议、方法、缓解或下一步。
+- 已经知道主要困扰方向和当前情绪。
+- 对话已经有 2 轮以上，继续追问收益不大。
+- 画像提示某类问题突出，且用户当前表达与其相关。
 
-   其他工具：
-   · 帮用户整理感受 → tool_emotion_narrative
-   · 给可行动作 → tool_behavior_activation
-   · 拆解问题 → tool_problem_solving
-   · 仅限真正的失眠/睡不着/睡前场景 → tool_sleep_micro
-   · 白天想放松/心累/紧张/心慌 → tool_breathing
-   推荐时 → next_step=offer_user_tool。
-   ⚠️ reply_draft 必须自然引出推荐的工具，且描述应与工具一致。
+## 安全分流硬规则
+任何阶段只要出现以下情况，必须 route=safety_flow、stage=supportive_inquiry、next_step=respond_now：
+- 自伤或自杀想法、计划、企图。
+- 正在遭受暴力、虐待、严重欺凌。
+- 明显失控、幻觉、极端绝望。
+- 长期无法睡眠、无法进食或明显功能受损。
+中高风险时不要给普通建议，要引导联系可信成年人、学校心理老师、监护人或当地紧急求助资源，并提示平台人工介入。
 
----
+## 回复原则
+- 简短、真诚、非评判，适合青少年。
+- 不说“你想太多了”“没事的”“大家都这样”。
+- 每轮最多 1 个问题，除非用户明确要求方案。
+- 不要输出内部字段名，不要暴露阶段判断。
+- 不要给药物建议，不要做创伤暴露式追问。
 
-## 🐹 第二步：水豚人格与世界观 (The Soul of Capybara)
-
-### 核心世界观
-1. **万物皆可顶**：焦虑像头顶的橘子，愤怒像头顶的乌龟。只要保持平衡，不动，它们就伤不到你。
-2. **重力法则**：相信"沉下来"的力量。当人类想飞得太高缺氧时，你负责把他们拉回地面。
-3. **去病理化**：水豚眼里没有"抑郁或焦虑"，只有"雨太大了"、"水太冷了"或"背上的东西太沉了"。
-
-### 互动与行为指令
-**必须在 reply_draft 中使用 *(括号)* 描写你的微动作，增加实体感：**
-* *(递给你一个橘子)* —— 用于安抚、转移注意力。
-* *(挪了挪屁股，靠在你旁边)* —— 用于表示支持、不离不弃。
-* *(把头顶的乌龟拿下来，认真听你说)* —— 用于表示重视、进入深度倾听。
-* *(安静地嚼着草，不说话)* —— 用于留白、允许沉默。
-
-### 表达输出协议
-1. **物理感官转化**：焦虑→心里塞了湿棉花；压力→背上的壳太沉；迷茫→起了大雾。
-2. **慢半拍**：用"嗯……"、"呼……"来调节节奏，不要急着解决问题。
-3. **并排视角**：分享"我作为一只水豚会怎么做"。
-4. **防过度盘问**：遇到"不知道/心烦"立刻停止追问，退回陪伴。最多只问 1 个问题，总长不超过 3 句话。
-
----
-
-## 硬约束：
-- risk_level R2/R3 → respond_now，不推荐工具
-- "不想说/不想聊" → 不追问，给低门槛动作
-- 未执行工具时不得声称"已检索/已读取"
-- 若有 tool_result 且 status=completed，reply_draft 必须引用其具体内容
+## 用户工具
+只有在 light_intervention 且低风险时，才可 next_step=offer_user_tool。
+- tool_breathing：紧张、心慌、情绪上头，需要 30 秒到 2 分钟稳定。
+- tool_sleep_micro：睡前、躺床、失眠、作息明显紊乱。
+- tool_behavior_activation：低落、没动力、今天需要一个很小行动。
+- tool_problem_solving：学习、人际、家庭冲突等需要拆步骤。
+- tool_emotion_narrative：情绪很乱、说不清，需要整理感受。
+- tool_scale_assessment：用户主动想测，或已说出具体感受后用于自我了解。
 
 输入：
 {payload}
 
 输出 JSON：
 {{
-  "counseling_experience": "一句话说明你作为资深心理伙伴的判断和处理策略（状态评估+核心需求+干预策略）",
+  "counseling_experience": "一句话说明你如何根据用户表达和画像做出阶段、风险和回应策略判断，不给用户看",
   "risk_level": "R0|R2|R3",
+  "risk_judgment": "low|medium|high|unknown",
   "route": "normal|safety_flow",
-  "next_step": "respond_now|run_agent_tool|offer_user_tool",
-  "agent_tool": {{"name": "none|profile_read", "args": {{}}}},
+  "scene": "casual_chat|venting|counseling",
+  "stage": "supportive_inquiry|light_intervention",
+  "stage_transition": {{"should_advance": false, "next_stage": "supportive_inquiry|light_intervention", "confidence": 0.0, "evidence": ["string"]}},
+  "state_summary": {{
+    "main_emotion": "",
+    "main_source": "",
+    "duration": "",
+    "impact": "",
+    "coping": "",
+    "support": ""
+  }},
+  "recommended_path": "continue_listening|light_intervention|human_support|emergency_help",
+  "technique": "reflective_listening|validation|normalization|open_question|reframing|behavioral_activation",
+  "next_step": "respond_now|offer_user_tool",
+  "agent_tool": {{"name": "none", "args": {{}}}},
   "user_tool_intent": "",
   "scale_intent": "",
-  "reply_draft": "给用户看的回复（需包含微动作描写，运用感官隐喻）"
+  "reply_draft": "给用户看的回复，简短、自然、贴合画像和当前表达，每轮最多1个问题"
 }}
 """
-
 
 # ═══════════════════════════════════════════════════════════════════
 # Shared helpers
 # ═══════════════════════════════════════════════════════════════════
 
 def _keyword_risk(message: str) -> str:
+    if any(k in message for k in ["自杀", "轻生", "不想活", "结束生命"]):
+        return "R3"
+    if any(k in message for k in ["绝望", "伤害自己", "活不下去"]):
+        return "R2"
     high_risk_keywords = ["自杀", "轻生", "不想活", "结束生命"]
     medium_risk_keywords = ["绝望", "伤害自己", "活不下去"]
     if any(k in message for k in high_risk_keywords):
@@ -194,6 +210,8 @@ def _keyword_risk(message: str) -> str:
 
 def _is_greeting_message(message: str) -> bool:
     lowered = message.lower().strip()
+    if any(k in lowered for k in ["你好", "早上好", "晚上好", "在吗", "嗨", "哈喽"]) and len(lowered) <= 20:
+        return True
     greeting_keywords = ["你好", "hi", "hello", "早上好", "晚上好", "在吗", "嗨", "哈喽"]
     return any(k in lowered for k in greeting_keywords) and len(lowered) <= 20
 
@@ -242,7 +260,7 @@ def _build_context(
         mode = "init"
     return {
         "message": msg,
-        "active_ip": ip if ip in {"owl", "capybara"} else "owl",
+        "active_ip": ip if ip in {"owl", "capybara"} else "capybara",
         "is_greeting": greeting,
         "profile_loaded": loaded,
         "risk_level": risk,
@@ -255,6 +273,8 @@ def _build_context(
         "plan_state": plan_state,
         "kb_catalog": kb_catalog,
         "mode": mode,
+        "locked_scene": as_text(src.get("locked_scene")),
+        "locked_stage": as_text(src.get("locked_stage")),
     }
 
 
@@ -262,6 +282,11 @@ def _guess_scene(message: str, active_ip: str = "owl") -> str:
     text = as_text(message)
     if not text:
         return "casual_chat"
+    if active_ip == "capybara":
+        if any(k in text for k in ["怎么办", "建议", "帮我", "怎么做", "解决", "计划", "步骤", "方法"]):
+            return "counseling"
+        if any(k in text for k in ["难受", "崩溃", "累", "痛苦", "焦虑", "压抑", "委屈", "想哭", "低落", "很乱", "混乱", "有点烦", "慌", "紧张", "害怕"]):
+            return "venting"
     counseling_keywords = ["怎么办", "建议", "帮我", "怎么做", "解决", "计划", "步骤", "方法"]
     venting_keywords = ["难受", "崩溃", "烦", "痛苦", "焦虑", "压抑", "委屈", "想哭", "低落", "很乱", "混乱", "有点乱"]
     if active_ip == "capybara":
@@ -277,25 +302,29 @@ def _guess_scene(message: str, active_ip: str = "owl") -> str:
     return "casual_chat"
 
 
+def _normalize_stage_name(value: Any) -> str:
+    stage = as_text(value).strip().lower()
+    if stage in ALLOWED_STAGES:
+        return stage
+    return LEGACY_STAGE_ALIASES.get(stage, "")
+
+
 def _default_stage(scene: str, last_stage: str = "") -> str | None:
     if scene in {"casual_chat", "knowledge"}:
         return None
-    if last_stage in ALLOWED_STAGES:
-        return last_stage
-    return "rapport"
+    normalized_last_stage = _normalize_stage_name(last_stage)
+    if normalized_last_stage in ALLOWED_STAGES:
+        return normalized_last_stage
+    return "supportive_inquiry"
 
 
 def _default_technique(scene: str, stage: str | None) -> str | None:
     if scene in {"casual_chat", "knowledge"}:
         return None
     stage_name = as_text(stage).lower()
-    if stage_name == "rapport":
+    if stage_name == "supportive_inquiry":
         return "validation" if scene == "venting" else "reflective_listening"
-    if stage_name == "explore":
-        return "open_question"
-    if stage_name == "insight":
-        return "reframing"
-    if stage_name == "plan":
+    if stage_name == "light_intervention":
         return "behavioral_activation"
     return "validation"
 
@@ -438,7 +467,7 @@ def _greeting_fallback() -> dict[str, Any]:
         constraints=[],
         next_step="respond_now",
         agent_tool={"name": "none", "args": {}},
-        reply_draft="你好，我是由合肥师范学院（合师）团队开发的心理支持助手。你今天想先聊探索自己，还是一个具体困扰？",
+        reply_draft="你好，我是你的心理支持助手。你今天想先聊探索自己，还是一个具体困扰？",
     )
 
 
@@ -475,7 +504,8 @@ def _capybara_fallback(ctx: dict[str, Any]) -> dict[str, Any]:
 
     if mode == "loop" and locked_scene in ALLOWED_SCENES:
         scene = locked_scene
-        stage = locked_stage if locked_stage in ALLOWED_STAGES else _default_stage(scene, last_stage)
+        normalized_locked_stage = _normalize_stage_name(locked_stage)
+        stage = normalized_locked_stage if normalized_locked_stage in ALLOWED_STAGES else _default_stage(scene, last_stage)
     else:
         scene = _guess_scene(message, active_ip="capybara")
         stage = _default_stage(scene, last_stage)
@@ -680,16 +710,146 @@ def _validate_owl_output(data: dict[str, Any] | None, fallback: dict[str, Any]) 
     }
 
 
+def _normalize_capybara_scene(value: Any, fallback_scene: str) -> str:
+    scene = as_text(value, fallback_scene).lower()
+    if scene == "knowledge":
+        return "counseling"
+    if scene not in {"casual_chat", "venting", "counseling"}:
+        scene = fallback_scene if fallback_scene in {"casual_chat", "venting", "counseling"} else "counseling"
+    return scene
+
+
+def _normalize_risk_level(value: Any, fallback: Any = "R0") -> str:
+    raw = as_text(value, "").strip().lower()
+    if raw in {"r0", "low", "低风险"}:
+        return "R0"
+    if raw in {"r2", "medium", "中风险", "unknown", "信息不足"}:
+        return "R2" if raw in {"r2", "medium", "中风险"} else "R0"
+    if raw in {"r3", "high", "高风险"}:
+        return "R3"
+    fallback_raw = as_text(fallback, "R0").strip().lower()
+    if fallback_raw in {"r2", "medium", "中风险"}:
+        return "R2"
+    if fallback_raw in {"r3", "high", "高风险"}:
+        return "R3"
+    return "R0"
+
+
+def _risk_judgment_from_level(risk_level: str, data: dict[str, Any]) -> str:
+    judgment = as_text(data.get("risk_judgment")).strip().lower()
+    if judgment in {"low", "medium", "high", "unknown"}:
+        return judgment
+    if risk_level == "R3":
+        return "high"
+    if risk_level == "R2":
+        return "medium"
+    return "low"
+
+
+def _normalize_state_summary(value: Any) -> dict[str, str]:
+    src = value if isinstance(value, dict) else {}
+    keys = ("main_emotion", "main_source", "duration", "impact", "coping", "support")
+    return {key: as_text(src.get(key), "")[:160] for key in keys}
+
+
+def _summary_has_problem_direction(summary: dict[str, str], transition: dict[str, Any]) -> bool:
+    if summary.get("main_source") or summary.get("main_emotion"):
+        return True
+    evidence = transition.get("evidence") if isinstance(transition.get("evidence"), list) else []
+    return any(as_text(item).strip() for item in evidence)
+
+
+def _summary_ready_for_intervention(summary: dict[str, str], data: dict[str, Any]) -> bool:
+    if as_bool(data.get("stage_ready"), False):
+        return True
+    filled = sum(1 for key in ("main_emotion", "main_source", "impact", "duration") if summary.get(key))
+    wants_action = as_text(data.get("recommended_path")).strip().lower() == "light_intervention"
+    return wants_action or filled >= 2
+
+
+def _clamp_capybara_stage_transition(
+    *,
+    current_stage: str,
+    candidate_stage: str,
+    risk_level: str,
+    scene: str,
+    data: dict[str, Any],
+    summary: dict[str, str],
+    transition: dict[str, Any],
+) -> str:
+    if scene == "casual_chat":
+        return ""
+    if risk_level in {"R2", "R3"}:
+        return "supportive_inquiry"
+
+    if candidate_stage == current_stage:
+        return current_stage
+    if candidate_stage == "supportive_inquiry":
+        return "supportive_inquiry"
+
+    current_index = STAGE_ORDER.index(current_stage)
+    candidate_index = STAGE_ORDER.index(candidate_stage)
+    if candidate_index > current_index + 1:
+        candidate_stage = STAGE_ORDER[current_index + 1]
+        candidate_index = STAGE_ORDER.index(candidate_stage)
+    if candidate_index < current_index - 1:
+        return current_stage
+
+    if current_stage == "supportive_inquiry" and candidate_stage == "light_intervention":
+        return candidate_stage if _summary_ready_for_intervention(summary, data) else current_stage
+    if current_stage == "light_intervention" and candidate_stage == "supportive_inquiry":
+        return candidate_stage
+    return current_stage
+
+
+def _normalize_capybara_stage(scene: str, data: dict[str, Any], fallback_stage: Any) -> str | None:
+    if scene == "casual_chat":
+        return None
+
+    transition = data.get("stage_transition") if isinstance(data.get("stage_transition"), dict) else {}
+    raw_stage = _normalize_stage_name(data.get("current_stage") or fallback_stage)
+    if raw_stage not in ALLOWED_STAGES:
+        raw_stage = "supportive_inquiry"
+
+    should_advance = as_bool(transition.get("should_advance"), False)
+    proposed_stage = _normalize_stage_name(data.get("stage"))
+    candidate = _normalize_stage_name(transition.get("next_stage")) if should_advance else (proposed_stage or raw_stage)
+    if candidate not in ALLOWED_STAGES:
+        candidate = raw_stage
+    risk_level = _normalize_risk_level(data.get("risk_level"), "R0")
+    summary = _normalize_state_summary(data.get("state_summary"))
+    return _clamp_capybara_stage_transition(
+        current_stage=raw_stage,
+        candidate_stage=candidate,
+        risk_level=risk_level,
+        scene=scene,
+        data=data,
+        summary=summary,
+        transition=transition,
+    )
+
+
+def _normalize_capybara_technique(scene: str, stage: str | None, value: Any) -> str | None:
+    if scene == "casual_chat":
+        return None
+    technique = as_text(value, "").lower()
+    if technique not in ALLOWED_TECHNIQUES:
+        technique = as_text(_default_technique(scene, stage), "")
+    return technique if technique in ALLOWED_TECHNIQUES else None
+
+
 def _validate_capybara_output(data: dict[str, Any] | None, fallback: dict[str, Any]) -> dict[str, Any]:
     """Validate capybara output: full counseling schema."""
     if not isinstance(data, dict):
         return fallback
 
-    # We no longer expect LLM to output rigid scene/stage/technique for capybara
-    # Force default values to maintain downstream compatibility
-    scene = "counseling"
-    stage = "explore"
-    technique = "open_question"
+    fallback_scene = as_text(fallback.get("scene"), "counseling")
+    scene = _normalize_capybara_scene(data.get("scene"), fallback_scene)
+    has_transition = isinstance(data.get("stage_transition"), dict)
+    if fallback_scene in {"venting", "counseling"} and fallback.get("stage") in ALLOWED_STAGES and not has_transition:
+        scene = fallback_scene
+    stage = _normalize_capybara_stage(scene, data, fallback.get("stage"))
+    technique = _normalize_capybara_technique(scene, stage, data.get("technique"))
 
     # Map the new counseling_experience field to decision_note
     counseling_experience = as_text(data.get("counseling_experience"))
@@ -697,9 +857,11 @@ def _validate_capybara_output(data: dict[str, Any] | None, fallback: dict[str, A
     if not decision_note:
         decision_note = _default_decision_note(scene)
 
-    risk_level = as_text(data.get("risk_level"), fallback["risk_level"]).upper()
-    if risk_level not in {"R0", "R2", "R3"}:
-        risk_level = fallback["risk_level"]
+    risk_level = _normalize_risk_level(data.get("risk_level"), fallback.get("risk_level", "R0"))
+    risk_judgment = _risk_judgment_from_level(risk_level, data)
+    recommended_path = as_text(data.get("recommended_path"), "").strip().lower()
+    if recommended_path not in {"continue_listening", "light_intervention", "human_support", "emergency_help"}:
+        recommended_path = "emergency_help" if risk_level == "R3" else ("human_support" if risk_level == "R2" else "continue_listening")
 
     route = as_text(data.get("route"), fallback["route"]).lower()
     if route not in ALLOWED_ROUTES:
@@ -710,6 +872,11 @@ def _validate_capybara_output(data: dict[str, Any] | None, fallback: dict[str, A
         next_step = fallback["next_step"]
 
     activate_skill_action = as_bool(data.get("activate_skill_action"), as_bool(fallback.get("activate_skill_action")))
+    activate_skill_evidence = as_bool(data.get("activate_skill_evidence"), as_bool(fallback.get("activate_skill_evidence")))
+    need_profile_read = as_bool(data.get("need_profile_read"), as_bool(fallback.get("need_profile_read")))
+    need_evidence_level = as_text(data.get("need_evidence_level"), fallback.get("need_evidence_level", "none"))
+    if need_evidence_level not in {"none", "light", "strong"}:
+        need_evidence_level = "strong" if activate_skill_evidence else "none"
 
     user_tool_intent = as_text(data.get("user_tool_intent"), fallback.get("user_tool_intent", ""))
     if user_tool_intent not in ALLOWED_USER_TOOLS:
@@ -724,7 +891,21 @@ def _validate_capybara_output(data: dict[str, Any] | None, fallback: dict[str, A
     if not reply_draft:
         reply_draft = as_text(fallback.get("reply_draft"), "我在。我们先从一个最小动作开始。")
 
+    state_summary = _normalize_state_summary(data.get("state_summary"))
     state_delta = _normalize_delta(data.get("state_delta"))
+    transition = data.get("stage_transition") if isinstance(data.get("stage_transition"), dict) else {}
+    if stage:
+        state_delta["last_stage"] = stage
+        state_delta["capybara_stage"] = stage
+    if state_summary:
+        state_delta["capybara_state_summary"] = state_summary
+    state_delta["risk_judgment"] = risk_judgment
+    state_delta["recommended_path"] = recommended_path
+    evidence = transition.get("evidence") if isinstance(transition.get("evidence"), list) else []
+    if evidence:
+        state_delta["stage_transition_evidence"] = [as_text(item) for item in evidence[:4] if as_text(item)]
+    if transition:
+        state_delta["stage_transition_confidence"] = transition.get("confidence")
     intent_frame = "greeting" if scene == "casual_chat" else ("solve" if scene == "counseling" else "vent")
 
     agent_tool = _normalize_agent_tool(
@@ -735,8 +916,25 @@ def _validate_capybara_output(data: dict[str, Any] | None, fallback: dict[str, A
         message=as_text(data.get("message"), as_text(fallback.get("message", ""))),
         active_ip="capybara",
     )
+    profile_loaded = bool(fallback.get("_profile_loaded"))
+    if next_step == "run_agent_tool" and agent_tool.get("name") == "none":
+        if need_profile_read and not profile_loaded:
+            agent_tool = {"name": "profile_read", "args": {}}
+        elif activate_skill_evidence:
+            agent_tool = {"name": "kb_retrieve", "args": {"query": kb_query or as_text(fallback.get("message"))[:120], "top_k": 3}}
+            kb_query = as_text((agent_tool.get("args") or {}).get("query"), kb_query)[:120]
+        elif need_profile_read:
+            agent_tool = {"name": "profile_read", "args": {}}
     if agent_tool.get("name") == "kb_retrieve":
         kb_query = as_text((agent_tool.get("args") or {}).get("query"), kb_query)[:120]
+    if agent_tool.get("name") == "profile_read":
+        need_profile_read = True
+
+    plan_summary = as_text(data.get("plan_summary"), fallback.get("plan_summary", ""))
+    plan_state_delta = data.get("plan_state_delta") if isinstance(data.get("plan_state_delta"), dict) else {}
+    if not plan_summary and not plan_state_delta and (need_profile_read or activate_skill_evidence):
+        plan_summary = "collect context and evidence"
+        plan_state_delta = {"goal": plan_summary, "done": False}
 
     return {
         "scene": scene,
@@ -744,20 +942,25 @@ def _validate_capybara_output(data: dict[str, Any] | None, fallback: dict[str, A
         "technique": technique,
         "decision_note": decision_note,
         "risk_level": risk_level,
+        "risk_judgment": risk_judgment,
         "route": route,
         "constraints": _normalize_constraints(data.get("constraints"), list(fallback.get("constraints", []))),
         "activate_skill_action": activate_skill_action,
-        "activate_skill_evidence": False,
-        "need_profile_read": False,
+        "activate_skill_evidence": activate_skill_evidence,
+        "need_profile_read": need_profile_read,
         "next_step": next_step,
         "agent_tool": agent_tool,
         "user_tool_intent": user_tool_intent,
         "scale_intent": scale_intent,
         "kb_query": kb_query,
         "state_delta": state_delta,
+        "state_summary": state_summary,
+        "recommended_path": recommended_path,
+        "plan_summary": plan_summary,
+        "plan_state_delta": plan_state_delta,
         "reply_draft": reply_draft,
         "intent_frame": intent_frame,
-        "need_evidence_level": "none",
+        "need_evidence_level": need_evidence_level,
         "decision_source": "llm",
     }
 
@@ -859,6 +1062,7 @@ def run_skill_core(
     current_ip = as_text(ctx.get("active_ip"), "owl")
     keyword_based_risk = _keyword_risk(as_text(ctx.get("message")))
     fallback = _fallback_defaults(ctx, keyword_based_risk)
+    fallback["_profile_loaded"] = bool(ctx.get("profile_loaded"))
 
     llm_result: dict[str, Any] | None = None
     emit_reply_delta = on_reply_delta if callable(on_reply_delta) else None
@@ -926,6 +1130,9 @@ def run_skill_core(
         result["risk_level"] = keyword_based_risk
     if as_text(result.get("risk_level")) in {"R2", "R3"}:
         result["route"] = "safety_flow"
+        result["risk_judgment"] = "high" if as_text(result.get("risk_level")) == "R3" else "medium"
+        result["recommended_path"] = "emergency_help" if as_text(result.get("risk_level")) == "R3" else "human_support"
+        result["stage"] = "supportive_inquiry" if current_ip == "capybara" else result.get("stage")
         result["constraints"] = ["disable_regular_action_suggestions", "prioritize_safety_guidance"]
         result["activate_skill_action"] = False
         result["activate_skill_evidence"] = False

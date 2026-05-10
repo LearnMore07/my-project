@@ -355,5 +355,5 @@ def test_scene_and_stage_should_remain_locked_within_round():
     result = graph.invoke({"session_id": "scene-lock-1", "message": "我现在很难受"})
 
     assert result.get("scene") == "venting"
-    assert result.get("stage") == "rapport"
+    assert result.get("stage") == "supportive_inquiry"
     assert isinstance(result.get("technique"), str)

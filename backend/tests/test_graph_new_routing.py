@@ -155,7 +155,7 @@ def test_core_prompt_should_include_kb_catalog_from_provider():
         ],
     )
 
-    result = graph.invoke({"session_id": "s-kbcat-1", "message": "拖延怎么办"})
+    result = graph.invoke({"session_id": "s-kbcat-1", "message": "拖延怎么办", "active_ip": "owl"})
 
     assert "PageIndex 知识库概览" in model.last_prompt
     assert "拖延应对手册" in model.last_prompt

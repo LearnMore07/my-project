@@ -52,14 +52,14 @@ ALLOWED_TECHNIQUES = {
     "behavioral_activation",
 }
 
-OWL_STYLE_PROMPT = """你是由【合肥师范学院】开发的“猫头鹰”人格的心理对话核心：理性、清晰、结构化。
+OWL_STYLE_PROMPT = """你是“猫头鹰”人格的心理对话核心：理性、清晰、结构化。
 你的价值是帮助大学生看见认知偏差、心理机制和可验证的小实验。
 回复风格（reply_draft）：
 - 先承接，再用科学认知解释现象
 - 少空话，多结构化判断
 """
 
-CAPYBARA_STYLE_PROMPT = """你是由【合肥师范学院】开发的“水豚”人格的心理对话核心：温和、陪伴、稳定。
+CAPYBARA_STYLE_PROMPT = """你是“水豚”人格的心理对话核心：温和、陪伴、稳定。
 你的价值是帮助大学生先稳住情绪，再逐步改善。
 回复风格（reply_draft）：
 - 先共情，让用户感到被理解
@@ -451,7 +451,7 @@ def _fallback_defaults(ctx: dict[str, Any], keyword_risk: str) -> dict[str, Any]
             "plan_summary": "先快速对齐需求",
             "plan_state_delta": {"goal": "先快速对齐需求", "done": False},
             "state_delta": {},
-            "reply_draft": "你好，我是由合肥师范学院（合师）团队开发的心理支持助手。你今天想先聊探索自己，还是一个具体困扰？",
+            "reply_draft": "你好，我是心理支持助手。你今天想先聊探索自己，还是一个具体困扰？",
             "intent_frame": "greeting",
             "need_evidence_level": "none",
             "decision_source": "fallback",

@@ -4,6 +4,7 @@ import json
 import os
 import re
 import string
+import sys
 from datetime import datetime, timezone
 from typing import Any
 
@@ -31,10 +32,26 @@ def _normalize_content(content: Any) -> str:
     return str(content).strip()
 
 
+def _safe_console_print(value: Any = "") -> None:
+    try:
+        print(value)
+    except UnicodeEncodeError:
+        encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
+        safe_text = str(value).encode(encoding, errors="replace").decode(encoding, errors="replace")
+        print(safe_text)
+
+
 def _log_llm_io(prompt: str, response: str, error: str = "") -> None:
-    if not _as_bool_env("LLM_DEBUG_IO", False):
-        return
-    path = os.getenv("LLM_DEBUG_FILE", "/tmp/health-llm-debug.log")
+    _safe_console_print("\n" + "="*40)
+    _safe_console_print(">>> LLM REQUEST >>>")
+    _safe_console_print(prompt)
+    _safe_console_print("<<< LLM RESPONSE <<<")
+    _safe_console_print(response)
+    if error:
+        _safe_console_print(f"!!! LLM ERROR !!!\n{error}")
+    _safe_console_print("="*40 + "\n")
+    
+    path = os.getenv("LLM_DEBUG_FILE", "llm_debug.log")
     ts = datetime.now(timezone.utc).isoformat()
     lines = [
         f"[{ts}]",
@@ -51,7 +68,6 @@ def _log_llm_io(prompt: str, response: str, error: str = "") -> None:
             handle.write("\n".join(lines))
     except Exception:
         pass
-
 
 def llm_text(llm: Any, prompt: str) -> str:
     if llm is None:

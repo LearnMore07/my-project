@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Home } from "./components/Home";
-import { Profile } from "./components/Profile";
+import { Login } from "./components/Login";
+import { StudentProfileFrame } from "./components/StudentProfileFrame";
 import { ExploreHub } from "./components/HalfScreens/ExploreHub";
 import { BehaviorTraining } from "./components/HalfScreens/BehaviorTraining";
 import { Counseling } from "./components/HalfScreens/Counseling";
@@ -148,16 +149,16 @@ function inferToolVariant(toolId: string, toolVariant?: string): string | undefi
 
 function roleGreeting(role: AgentRole): string {
   if (role === "owl") {
-    return "你好，我是由合肥师范学院（合师）团队开发的「猫头鹰」心理助手。无论是情绪起伏还是行为迷思，我们都可以一起拆解，今天想聊什么？";
+    return "你好，我是「猫头鹰」心理助手。无论是情绪起伏还是行为迷思，我们都可以一起拆解，今天想聊什么？";
   }
-  return "你好，我是由合肥师范学院（合师）团队开发的「水豚」陪伴助手。先不用着急变好，我会在这里陪你慢慢说。";
+  return "你好，我是「水豚」陪伴助手。先不用着急变好，我会在这里陪你慢慢说。";
 }
 
 function createInitialMessage(role: AgentRole): Message {
   return {
     id: `init-${role}-${Date.now()}`,
     role: "agent",
-    content: roleGreeting(role),
+    content: "你好，我是“水豚”陪伴助手。先不用急着变好，我会在这里陪你慢慢说。",
   };
 }
 
@@ -521,13 +522,19 @@ function applyRoundEvent(
 }
 
 export default function App() {
+  const [studentId, setStudentId] = useState(
+    () => window.localStorage.getItem("health-student-id") ?? "",
+  );
+  const [isAuthenticated, setIsAuthenticated] = useState(
+    () => ["2301410114", "2308451077"].includes(window.localStorage.getItem("health-student-id") ?? ""),
+  );
   const [page, setPage] = useState<Page>("home");
   const [halfScreenStack, setHalfScreenStack] = useState<HalfScreen[]>([]);
   const currentHalfScreen: HalfScreen = halfScreenStack.length > 0 ? halfScreenStack[halfScreenStack.length - 1] : "none";
   const [guides, setGuides] = useState<Guide[]>([]);
   const [guideReaderState, setGuideReaderState] = useState<GuideReaderState | null>(null);
-  const [selectedRole, setSelectedRole] = useState<AgentRole>("owl");
-  const [messages, setMessages] = useState<Message[]>([createInitialMessage("owl")]);
+  const [selectedRole, setSelectedRole] = useState<AgentRole>("capybara");
+  const [messages, setMessages] = useState<Message[]>([createInitialMessage("capybara")]);
   const [sessionId, setSessionId] = useState(() => `session-${Date.now()}`);
   const [hasUserSentMessage, setHasUserSentMessage] = useState(false);
   const [pendingTool, setPendingTool] = useState<PendingTool | null>(null);
@@ -594,7 +601,7 @@ export default function App() {
   const refreshProfileOverview = async () => {
     setProfileLoading(true);
     try {
-      const profile = await fetchProfileOverview(DEMO_USER_ID);
+      const profile = await fetchProfileOverview(studentId || DEMO_USER_ID);
       setProfileOverview(profile);
       if (Array.isArray(profile.mood_records) && profile.mood_records.length > 0) {
         const normalized: MoodRecord[] = profile.mood_records.map((item, idx) => ({
@@ -615,8 +622,10 @@ export default function App() {
   };
 
   useEffect(() => {
-    void refreshProfileOverview();
-  }, []);
+    if (isAuthenticated) {
+      void refreshProfileOverview();
+    }
+  }, [isAuthenticated, studentId]);
 
   const resetConversation = (role: AgentRole) => {
     setSelectedRole(role);
@@ -679,7 +688,7 @@ export default function App() {
           setMessages((prev) => applyRoundEvent(prev, roundId, event, selectedRole));
         },
         {
-          userId: DEMO_USER_ID,
+          userId: studentId || DEMO_USER_ID,
           selectedRole,
           toolResult: options?.toolResult,
         },
@@ -687,7 +696,8 @@ export default function App() {
       if (options?.toolResult) {
         void refreshProfileOverview();
       }
-    } catch {
+    } catch (error) {
+      console.error("Chat stream failed", error);
       setMessages((prev) => {
         const replyId = replyMessageId(roundId, 0);
         const withReply = ensureReplyMessage(prev, roundId, 0, selectedRole);
@@ -852,7 +862,7 @@ export default function App() {
       date: new Date(),
     };
     setMoodRecords((prev) => [persisted, ...prev]);
-    void createMoodCheckin(DEMO_USER_ID, {
+    void createMoodCheckin(studentId || DEMO_USER_ID, {
       mood: record.mood,
       color: record.color,
       note: record.note,
@@ -902,11 +912,33 @@ export default function App() {
     setHalfScreenStack([]);
   };
 
+  const handleLogout = () => {
+    window.localStorage.removeItem("health-student-id");
+    setStudentId("");
+    setIsAuthenticated(false);
+    setPage("home");
+    setHalfScreenStack([]);
+    setGuideReaderState(null);
+    resetConversation("capybara");
+  };
+
+  if (!isAuthenticated) {
+    return (
+      <Login
+        onLogin={(studentId) => {
+          window.localStorage.setItem("health-student-id", studentId);
+          setStudentId(studentId);
+          setIsAuthenticated(true);
+        }}
+      />
+    );
+  }
+
   return (
     <div
       className={cn(
         "fixed inset-0 overflow-hidden font-sans text-slate-800 transition-colors duration-700 ease-in-out",
-        selectedRole === "capybara" ? "bg-gradient-to-b from-[#FFF8EE] to-[#FFE8D6]" : "bg-gradient-to-b from-[#EDF2F7] to-[#DCE6F1]"
+        "bg-gradient-to-b from-[#FFF8EE] to-[#FFE8D6]"
       )}
     >
       <div
@@ -928,6 +960,7 @@ export default function App() {
           onOpenGuide={handleOpenGuideFromCitation}
           onStartActionCard={handleActionCardStart}
           onSkipActionCard={handleSkipActionCard}
+          onLogout={handleLogout}
         />
       </div>
 
@@ -937,12 +970,10 @@ export default function App() {
           page === "profile" ? "translate-x-0" : "translate-x-full",
         )}
       >
-        <Profile
-          closeProfile={() => setPage("home")}
-          moodRecords={moodRecords}
-          profileOverview={profileOverview}
-          loading={profileLoading}
-        />
+          <StudentProfileFrame
+            closeProfile={() => setPage("home")}
+            studentId={studentId}
+          />
       </div>
 
       <div
@@ -970,7 +1001,7 @@ export default function App() {
             <ExploreHub
               onClose={popHalfScreen}
               onStartActionCard={handleActionCardStart}
-              userId={DEMO_USER_ID}
+              userId={studentId || DEMO_USER_ID}
               onBooked={() => {
                 void refreshProfileOverview();
               }}
@@ -987,7 +1018,7 @@ export default function App() {
           {currentHalfScreen === "counseling" && (
             <Counseling
               onClose={popHalfScreen}
-              userId={DEMO_USER_ID}
+              userId={studentId || DEMO_USER_ID}
               onBooked={() => {
                 void refreshProfileOverview();
               }}
@@ -996,7 +1027,7 @@ export default function App() {
           {currentHalfScreen === "report" && (
             <ReportParser
               onClose={popHalfScreen}
-              userId={DEMO_USER_ID}
+              userId={studentId || DEMO_USER_ID}
               onComplete={undefined}
             />
           )}

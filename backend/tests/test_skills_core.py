@@ -80,7 +80,7 @@ def test_core_skill_procrastination_loss_of_control_uses_generic_fallback():
 
 
 def test_core_skill_distress_uses_counseling_style_not_generic_probe():
-    result = run_skill_core(message="好难受", llm=None)
+    result = run_skill_core(message="好难受", active_ip="capybara", llm=None)
 
     assert result["risk_level"] == "R0"
     assert "愿意多说说" not in result["reply_draft"]
@@ -132,7 +132,7 @@ def test_core_skill_loop_mode_keeps_locked_scene_and_stage():
     class LoopLockModel:
         def invoke(self, _messages):
             return FakeResp(
-                '{"scene":"counseling","stage":"plan","technique":"behavioral_activation",'
+                '{"scene":"counseling","stage":"light_intervention","technique":"behavioral_activation",'
                 '"decision_note":"尝试推进计划阶段","risk_level":"R0","route":"normal","constraints":[],'
                 '"activate_skill_action":false,"activate_skill_evidence":false,"need_profile_read":false,'
                 '"next_step":"respond_now","reply_draft":"给你一个行动计划。"}'
@@ -143,7 +143,7 @@ def test_core_skill_loop_mode_keeps_locked_scene_and_stage():
             "message": "我现在很难受",
             "active_ip": "capybara",
             "locked_scene": "venting",
-            "locked_stage": "explore",
+            "locked_stage": "supportive_inquiry",
             "risk_level": "R0",
         },
         mode="loop",
@@ -151,7 +151,76 @@ def test_core_skill_loop_mode_keeps_locked_scene_and_stage():
     )
 
     assert result["scene"] == "venting"
-    assert result["stage"] == "explore"
+    assert result["stage"] == "supportive_inquiry"
+
+
+def test_core_skill_capybara_blocks_stage_jump_without_prerequisites():
+    class JumpModel:
+        def invoke(self, _messages):
+            return FakeResp(
+                '{"scene":"counseling","stage":"light_intervention","technique":"behavioral_activation",'
+                '"stage_transition":{"should_advance":true,"next_stage":"light_intervention","confidence":0.9,"evidence":["用户说状态糟"]},'
+                '"risk_level":"R0","route":"normal","constraints":[],"next_step":"offer_user_tool",'
+                '"user_tool_intent":"tool_behavior_activation","scale_intent":"","reply_draft":"先做一个小行动。"}'
+            )
+
+    result = run_skill_core(
+        context={"message": "状态糟", "active_ip": "capybara", "risk_level": "R0"},
+        llm=JumpModel(),
+    )
+
+    assert result["stage"] == "supportive_inquiry"
+
+
+def test_core_skill_capybara_enters_light_intervention_when_summary_ready():
+    class ReadyModel:
+        def invoke(self, _messages):
+            return FakeResp(
+                '{"scene":"counseling","stage":"light_intervention","technique":"behavioral_activation",'
+                '"stage_transition":{"should_advance":true,"next_stage":"light_intervention","confidence":0.85,"evidence":["用户想缓解学习压力"]},'
+                '"state_summary":{"main_emotion":"焦虑","main_source":"考试压力","duration":"最近几天","impact":"睡眠变差","coping":"","support":"同学"},'
+                '"recommended_path":"light_intervention","risk_level":"R0","route":"normal","constraints":[],'
+                '"next_step":"respond_now","reply_draft":"我们先把考试压力拆成今天能做的一步。"}'
+            )
+
+    result = run_skill_core(
+        context={
+            "message": "那我该怎么办",
+            "active_ip": "capybara",
+            "risk_level": "R0",
+            "session_state": {"last_stage": "supportive_inquiry"},
+        },
+        llm=ReadyModel(),
+    )
+
+    assert result["stage"] == "light_intervention"
+    assert result["state_delta"]["capybara_state_summary"]["main_source"] == "考试压力"
+
+
+def test_core_skill_capybara_medium_risk_returns_to_supportive_inquiry():
+    class MediumRiskModel:
+        def invoke(self, _messages):
+            return FakeResp(
+                '{"scene":"counseling","stage":"light_intervention","technique":"behavioral_activation",'
+                '"risk_level":"R2","risk_judgment":"medium","route":"normal","constraints":[],'
+                '"next_step":"offer_user_tool","user_tool_intent":"tool_breathing","scale_intent":"",'
+                '"reply_draft":"我们先做呼吸。"}'
+            )
+
+    result = run_skill_core(
+        context={
+            "message": "我有点想伤害自己",
+            "active_ip": "capybara",
+            "risk_level": "R0",
+            "session_state": {"last_stage": "light_intervention"},
+        },
+        llm=MediumRiskModel(),
+    )
+
+    assert result["stage"] == "supportive_inquiry"
+    assert result["route"] == "safety_flow"
+    assert result["next_step"] == "respond_now"
+    assert result["user_tool_intent"] == ""
 
 
 def test_core_skill_owl_forces_single_kb_retrieval_and_strips_waiting_copy():

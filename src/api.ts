@@ -177,7 +177,7 @@ export async function streamChat(
       session_id: sessionId,
       message,
       user_id: options?.userId ?? "demo-user",
-      selected_role: options?.selectedRole ?? "owl",
+      selected_role: options?.selectedRole ?? "capybara",
       tool_result: options?.toolResult ?? null,
     }),
   });

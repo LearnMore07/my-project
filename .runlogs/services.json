@@ -1,0 +1,9 @@
+﻿{
+    "name":  "backend",
+    "pid":  1736,
+    "port":  8787,
+    "cwd":  "D:\\work\\研究\\code\\health\\backend",
+    "stdout":  "D:\\work\\研究\\code\\health\\.runlogs\\backend.out.log",
+    "stderr":  "D:\\work\\研究\\code\\health\\.runlogs\\backend.err.log",
+    "startedAt":  "2026-05-08T00:58:32.3379812+08:00"
+}
